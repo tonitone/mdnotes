@@ -34,13 +34,23 @@
         </header>
         <ui5-list id="libraryList" accessible-name="Bibliothek" data-i18n-attr="accessible-name:library.title">
           <ui5-li id="allNotesItem" icon="documents" data-view="all" navigated data-i18n="library.allNotes">Alle Notizen</ui5-li>
-          <ui5-li id="trashItem" icon="delete" data-view="trash" data-i18n="library.trash">Papierkorb</ui5-li>
         </ui5-list>
-        <!-- Shown only when the workspace has notes in subfolders. -->
-        <div id="folderSection" class="folder-section" hidden>
-          <ui5-tree id="folderTree" header-text="Ordner" accessible-name="Ordner" data-i18n-attr="header-text:library.folders; accessible-name:library.folders"></ui5-tree>
+        <!-- Labels and folders share the free height; each scrolls in its own wrapper (UI5 hosts stay unstyled). -->
+        <div class="library-sections">
+          <div class="label-section">
+            <ui5-list id="labelList" header-text="Labels" accessible-name="Labels" no-data-text="Noch keine Labels" data-i18n-attr="header-text:library.labels; accessible-name:library.labels; no-data-text:library.noLabels"></ui5-list>
+          </div>
+          <!-- Shown only when the workspace has notes in subfolders. -->
+          <div id="folderSection" class="folder-section" hidden>
+            <ui5-tree id="folderTree" header-text="Ordner" accessible-name="Ordner" data-i18n-attr="header-text:library.folders; accessible-name:library.folders"></ui5-tree>
+          </div>
         </div>
-        <ui5-list id="labelList" header-text="Labels" accessible-name="Labels" no-data-text="Noch keine Labels" data-i18n-attr="header-text:library.labels; accessible-name:library.labels; no-data-text:library.noLabels"></ui5-list>
+        <!-- The trash stays at the bottom edge of the column. -->
+        <div class="trash-section">
+          <ui5-list id="trashList" accessible-name="Papierkorb" data-i18n-attr="accessible-name:library.trash">
+            <ui5-li id="trashItem" icon="delete" data-view="trash" data-i18n="library.trash">Papierkorb</ui5-li>
+          </ui5-list>
+        </div>
         <p class="workspace-path" id="workspacePath"></p>
       </section>
 

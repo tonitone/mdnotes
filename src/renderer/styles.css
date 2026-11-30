@@ -59,8 +59,7 @@ ui5-flexible-column-layout {
   width: 100%;
 }
 
-#notesList,
-#libraryList {
+#notesList {
   flex: 1;
   overflow: auto;
 }
@@ -320,16 +319,41 @@ ui5-illustrated-message {
   width: 100%;
 }
 
-#labelList {
-  flex: 0 1 auto;
-  max-height: 50%;
+/*
+ * Library column: "All notes" on top, then labels and folders in the free height, the trash at the bottom.
+ * Each part scrolls inside its own wrapper; the UI5 hosts themselves are not styled.
+ * Labels take at most a third while folders are shown, folders get the rest: a tree grows in depth
+ * and is hard to follow in a small area, labels are a flat list of short names.
+ */
+.library-sections {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
-/* The tree scrolls inside its own container; the ui5-tree host itself is not styled. */
+.label-section {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 33%;
+  overflow: auto;
+}
+
+/* Without folders the labels may use the whole free height. */
+.library-sections:has(> .folder-section[hidden]) .label-section {
+  flex-shrink: 1;
+  max-height: none;
+}
+
 .folder-section {
   flex: 0 1 auto;
-  max-height: 40%;
+  min-height: 0;
   overflow: auto;
+}
+
+.trash-section {
+  flex-shrink: 0;
+  border-top: 1px solid var(--sapGroup_TitleBorderColor);
 }
 
 .folder-section[hidden] {

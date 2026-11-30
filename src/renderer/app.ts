@@ -154,6 +154,7 @@ export class App {
     workspacePath: $('workspacePath'),
     libraryList: $('libraryList'),
     allNotesItem: $('allNotesItem'),
+    trashList: $('trashList'),
     trashItem: $('trashItem'),
     labelList: $('labelList'),
     folderSection: $('folderSection'),
@@ -288,11 +289,13 @@ export class App {
       if (isLanguageChoice(language)) void this.changeLanguage(language);
     });
 
-    // Library: all notes, trash and labels.
-    els.libraryList.addEventListener('item-click', (event: Event) => {
+    // Library: all notes and, at the bottom of the column, the trash.
+    const chooseLibraryView = (event: Event) => {
       const view = (event as CustomEvent<{ item: HTMLElement }>).detail.item?.dataset.view;
       if (view === 'all' || view === 'trash') void this.setView({ kind: view });
-    });
+    };
+    els.libraryList.addEventListener('item-click', chooseLibraryView);
+    els.trashList.addEventListener('item-click', chooseLibraryView);
     els.backlinksList.addEventListener('item-click', (event: Event) => {
       const id = (event as CustomEvent<{ item: HTMLElement }>).detail.item?.dataset.id;
       if (id) void this.openNote(id);
@@ -632,8 +635,9 @@ export class App {
       await columnsRendered();
     }
     const target = (els.libraryList.querySelector('[navigated]') ??
-      els.folderTree.querySelector('[navigated]') ??
       els.labelList.querySelector('[navigated]') ??
+      els.folderTree.querySelector('[navigated]') ??
+      els.trashList.querySelector('[navigated]') ??
       els.allNotesItem) as HTMLElement;
     // A column that was hidden can take a few frames before its entries accept the focus.
     for (let frame = 0; frame < 10 && document.activeElement !== target; frame++) {
