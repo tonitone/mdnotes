@@ -88,6 +88,8 @@ declare global {
     __mdnotesAssetDelayMs?: number;
     /** e2e tests: delay in ms before a version is read, by version name, to test reads finishing out of order. */
     __mdnotesVersionReadDelayMs?: Record<string, number>;
+    /** e2e tests: names of versions whose next read fails. */
+    __mdnotesVersionReadFailures?: string[];
     /** e2e tests: delay in ms before a version or taken blocks are restored, to test a pending write. */
     __mdnotesVersionWriteDelayMs?: number;
     /** e2e tests: number of following version or block restores that fail. */
@@ -284,6 +286,11 @@ export async function createMockApi(): Promise<NotesApi> {
     listVersions: async (id) => (await store.listVersions(id)).map(({ name, time }) => ({ name, time })),
     async readVersion(id, name) {
       await wait(window.__mdnotesVersionReadDelayMs?.[name] ?? 0);
+      const failures = window.__mdnotesVersionReadFailures ?? [];
+      if (failures.includes(name)) {
+        window.__mdnotesVersionReadFailures = failures.filter((n) => n !== name);
+        throw new Error('Simulated read failure');
+      }
       return store.readVersion(id, name);
     },
     async restoreVersion(id, name) {

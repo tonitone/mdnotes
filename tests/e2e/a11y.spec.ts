@@ -271,6 +271,10 @@ test('versions dialog with a diff', async ({ page }) => {
   await expect(dialog(page).locator('.cm-mergeView')).toBeVisible();
   await expect(dialog(page).locator('.versions-take ui5-button')).toHaveCount(1);
   await expectNoSeriousViolations(page, 'versions');
+  // With a block reached through F7: the position text and the focused take button.
+  await page.keyboard.press('F7');
+  await expect(dialog(page).locator('.versions-position')).toHaveText('Block 1 von 1');
+  await expectNoSeriousViolations(page, 'versions after F7');
   await closeDialog(page);
 });
 

@@ -262,6 +262,11 @@ export const de = {
   'versions.reset': 'Zurücksetzen',
   'versions.applyFailed': 'Die übernommenen Blöcke konnten nicht gespeichert werden.',
   'versions.loadFailed': 'Die Version konnte nicht geladen werden.',
+  'versions.previousBlock': 'Voriger Block',
+  'versions.nextBlock': 'Nächster Block',
+  'versions.previousBlockHint': 'Zum vorigen geänderten Block (Umschalt+F7)',
+  'versions.nextBlockHint': 'Zum nächsten geänderten Block (F7)',
+  'versions.blockPosition': 'Block {n} von {count}',
 
   // Backup dialog
   'backup.title': 'Backup',
@@ -345,6 +350,7 @@ export const de = {
   'shortcuts.group.view': 'Ansicht',
   'shortcuts.group.format': 'Formatieren',
   'shortcuts.group.navigation': 'Navigation',
+  'shortcuts.group.versions': 'Versionen',
   'shortcuts.nextArea': 'Nächster Bereich',
   'shortcuts.previousArea': 'Vorheriger Bereich',
   'shortcuts.leaveEditor': 'Editor verlassen',

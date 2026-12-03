@@ -111,6 +111,9 @@ Aufgabe, Tabelle, Code, Link); fett, kursiv und durchgestrichen auch im Menü
 - [ ] Versionen, Blöcke übernehmen: Jeder Knopf „Block n aus dieser Version übernehmen“ ist
       mit Tab erreichbar und reagiert auf Enter und Leertaste. Danach steht der Fokus auf dem
       nächsten Block (sonst auf „Übernommene Blöcke speichern“), „noch nicht gespeichert“ wird angesagt.
+- [ ] Versionen, Blocksprung: F7 und Umschalt+F7 springen zum nächsten und vorigen Block (am Ende wieder
+      zum ersten), „Block n von m“ wird angesagt, der Fokus steht auf dem Übernehmen-Knopf des Blocks,
+      Enter übernimmt ihn. „Nächster Block“ und „Voriger Block“ tun dasselbe und behalten den Fokus.
 - [ ] Backup: Auswahl „Automatisch sichern“ hat eine Beschriftung, „Backup gespeichert“
       wird angesagt.
 

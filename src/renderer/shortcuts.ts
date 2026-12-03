@@ -89,4 +89,11 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: 'shortcuts.revealAttachment', keys: [{ key: 'Enter', mod: true, shift: true }] },
     ],
   },
+  {
+    title: 'shortcuts.group.versions',
+    entries: [
+      { label: 'versions.nextBlock', keys: [{ key: 'F7' }] },
+      { label: 'versions.previousBlock', keys: [{ key: 'F7', shift: true }] },
+    ],
+  },
 ];

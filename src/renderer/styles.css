@@ -490,6 +490,18 @@ ui5-illustrated-message {
   margin: 0 0 0.5rem;
 }
 
+.versions-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0 0 0.25rem;
+}
+
+.versions-position {
+  color: var(--sapContent_LabelColor);
+}
+
 .versions-columns {
   display: grid;
   grid-template-columns: 1fr var(--versions-take-width) 1fr;
