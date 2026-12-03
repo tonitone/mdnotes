@@ -120,6 +120,30 @@ test.describe('versions', () => {
     await expect(next).toBeFocused();
   });
 
+  test('a failed read of another version leaves no stale block position', async ({ page }) => {
+    await openApp(page);
+    await openNote(page, 'Sprint-Planung');
+    await editor(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nNeue Zeile');
+    await page.locator('#versionsButton').click();
+
+    const dialog = page.locator('ui5-dialog');
+    const position = dialog.locator('.versions-position');
+    await expect(dialog.locator('.versions-summary')).toContainText('1 Änderung');
+    await page.keyboard.press('F7');
+    await expect(position).toHaveText('Block 1 von 1');
+
+    // The newest version is identical to the current text; its read fails.
+    const newest = dialog.locator('ui5-li').first();
+    const name = await newest.getAttribute('data-name');
+    await page.evaluate((n) => (window.__mdnotesVersionReadFailures = [n!]), name);
+    await newest.click();
+    await expect(dialog.locator('.versions-summary')).toHaveText('Die Version konnte nicht geladen werden.');
+    await expect(position).toHaveText('');
+    await expect(dialog.locator('ui5-button', { hasText: 'Nächster Block' })).toHaveJSProperty('disabled', true);
+  });
+
   test('the block buttons are disabled when the version is identical', async ({ page }) => {
     await openApp(page);
     await openNote(page, 'Sprint-Planung');

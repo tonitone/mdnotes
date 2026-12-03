@@ -235,6 +235,9 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
       selected = version;
       for (const item of list.children as HTMLCollectionOf<Ui5Element>) item.navigated = item.dataset.name === version.name;
       loading = true;
+      // The block position belongs to the previous diff; it must not outlive it, also if this read fails.
+      currentChunk = -1;
+      position.textContent = '';
       refresh();
       let text: string;
       try {
@@ -256,8 +259,6 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
       if (seq !== loadSeq || writing) return;
       loading = false;
       versionText = text;
-      currentChunk = -1;
-      position.textContent = '';
       observer?.disconnect();
       merge?.destroy();
       merge = new MergeView({
