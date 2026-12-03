@@ -1,5 +1,5 @@
 import type { NoteDoc, NoteSummary, NotesChangedEvent, SaveResult, SearchHit, TrashEntry } from './api';
-import { FileExistsError, type FsPort } from './fs-port';
+import { FileExistsError, type FsPort, type LinkKind } from './fs-port';
 import { VersionStore, type VersionInfo } from './history';
 import {
   PINNED_LINE_RE,
@@ -27,6 +27,16 @@ interface Entry {
   idPending: boolean;
   /** File content as last read or written by us; used to detect outside changes. */
   text: string;
+}
+
+/** Thrown when a link or a note in a linked folder would be moved to the trash without matching confirmation. */
+export class LinkNotConfirmedError extends Error {
+  constructor(
+    fileName: string,
+    readonly kind: LinkKind,
+  ) {
+    super(`Not confirmed: ${fileName} (${kind})`);
+  }
 }
 
 export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -517,10 +527,22 @@ export class NoteStore {
   // Trash
   // -------------------------------------------------------------------------
 
-  /** Moves a note to the trash and returns the name of its trash entry (for "Undo"). */
-  trash(id: string, now: Date = new Date()): Promise<string> {
+  /** Whether a note is a link or lies in a linked folder; the UI asks before moving such a note to the trash. */
+  linkKind(id: string): Promise<LinkKind> {
+    return this.serial(() => this.fs.linkKind(this.entry(id).fileName));
+  }
+
+  /**
+   * Moves a note to the trash and returns the name of its trash entry (for "Undo").
+   * A link or a note in a linked folder is only moved if `confirmed` names
+   * what the file system reports right now, so a change after the user
+   * confirmed never moves something else than what the dialog described.
+   */
+  trash(id: string, now: Date = new Date(), confirmed: LinkKind = 'none'): Promise<string> {
     return this.serial(async () => {
       const e = this.entry(id);
+      const kind = await this.fs.linkKind(e.fileName);
+      if (kind !== 'none' && kind !== confirmed) throw new LinkNotConfirmedError(e.fileName, kind);
       // The trash is flat: the folder is not kept, restore puts the note into the root.
       const trashName = `${now.getTime()}--${baseName(e.fileName)}`;
       await this.fs.moveToTrash(e.fileName, trashName);

@@ -1,6 +1,16 @@
 import { isScannedPath, isValidRelativePath } from './workspace-path';
 
 /**
+ * How a note is reached in the workspace: as a plain file, as a symbolic link
+ * (`link`, moving it moves only the link), or as a real file inside a folder
+ * that is a link (`linkedFolder`, moving it moves the real file out of the
+ * linked folder).
+ */
+export type LinkKind = 'none' | 'link' | 'linkedFolder';
+
+export const LINK_KINDS: readonly LinkKind[] = ['none', 'link', 'linkedFolder'];
+
+/**
  * Minimal file system interface for a workspace folder.
  *
  * Notes are files anywhere in the workspace. Their names are paths relative
@@ -26,6 +36,8 @@ export interface FsPort {
   writeAtomic(name: string, text: string): Promise<void>;
   /** Renames. The target must not exist unless it is the same file. */
   rename(from: string, to: string): Promise<void>;
+  /** Whether the note is a link or lies in a linked folder (see `LinkKind`). */
+  linkKind(name: string): Promise<LinkKind>;
 
   /** File names in `.trash/`. */
   listTrash(): Promise<string[]>;
@@ -61,6 +73,8 @@ interface MemoryFile {
   name: string;
   text: string;
   mtime: number;
+  /** Tests only: simulates a link or a file in a linked folder. */
+  link?: LinkKind;
 }
 
 /**
@@ -134,6 +148,10 @@ export class MemoryFs implements FsPort {
     this.files.set(this.key(to), { ...f, name: to });
   }
 
+  async linkKind(name: string): Promise<LinkKind> {
+    return this.get(this.files, name).link ?? 'none';
+  }
+
   async listTrash(): Promise<string[]> {
     return [...this.trash.values()].map((f) => f.name);
   }
@@ -154,7 +172,8 @@ export class MemoryFs implements FsPort {
     const f = this.get(this.trash, trashName);
     if (this.files.has(this.key(name))) throw new FileExistsError(name);
     this.trash.delete(this.key(trashName));
-    this.files.set(this.key(name), { ...f, name, mtime: this.tick() });
+    // The trash is flat: a link stays a link, a file from a linked folder comes back as a plain file.
+    this.files.set(this.key(name), { ...f, name, mtime: this.tick(), link: f.link === 'link' ? 'link' : undefined });
   }
 
   async deleteFromTrash(trashName: string): Promise<void> {
@@ -199,8 +218,10 @@ export class MemoryFs implements FsPort {
   }
 
   /** Tests and demo data only: store a file as if it came from outside the app. */
-  putExternal(name: string, text: string, mtime = this.tick()): void {
-    this.files.set(this.key(name), { name, text, mtime });
+  putExternal(name: string, text: string, mtime = this.tick(), link?: LinkKind): void {
+    // Without `link`, an existing file keeps its kind (an outside edit does not change it).
+    const kind = link ?? this.files.get(this.key(name))?.link;
+    this.files.set(this.key(name), { name, text, mtime, ...(kind && kind !== 'none' ? { link: kind } : {}) });
   }
 
   /** Tests only: remove a file as if it was deleted outside the app. */

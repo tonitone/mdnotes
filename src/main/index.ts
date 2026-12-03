@@ -16,6 +16,7 @@ import {
   isImageAssetName,
   isImageMime,
 } from '../shared/assets';
+import { LINK_KINDS, type LinkKind } from '../shared/fs-port';
 import { VERSION_NAME_RE } from '../shared/history';
 import { isLanguageChoice, resolveLocale, setLocale, t, type LanguageChoice } from '../shared/i18n';
 import { isNoteId } from '../shared/note';
@@ -254,6 +255,11 @@ function requireBoolean(value: unknown): boolean {
   return value;
 }
 
+function requireLinkKind(kind: unknown): LinkKind {
+  if (!LINK_KINDS.includes(kind as LinkKind)) throw new Error('Invalid value.');
+  return kind as LinkKind;
+}
+
 function requireTrashName(name: unknown): string {
   if (typeof name !== 'string' || !/^\d{10,}--[^/\\]+\.md$/i.test(name)) throw new Error('Invalid trash entry.');
   return name;
@@ -357,7 +363,8 @@ function registerIpc(): void {
   handle('notes:setPinned', (id, pinned) => requireWorkspace().store.setPinned(requireId(id), requireBoolean(pinned)));
   handle('notes:search', (query) => requireWorkspace().store.search(requireText(query, 500)));
 
-  handle('trash:move', (id) => requireWorkspace().store.trash(requireId(id)));
+  handle('notes:linkKind', (id) => requireWorkspace().store.linkKind(requireId(id)));
+  handle('trash:move', (id, confirmed) => requireWorkspace().store.trash(requireId(id), new Date(), requireLinkKind(confirmed)));
   handle('trash:list', () => requireWorkspace().store.listTrash());
   handle('trash:read', (name) => requireWorkspace().store.readTrash(requireTrashName(name)));
   handle('trash:restore', (name) => requireWorkspace().store.restore(requireTrashName(name)));
