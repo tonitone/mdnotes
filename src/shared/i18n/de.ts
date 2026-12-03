@@ -203,6 +203,11 @@ export const de = {
 
   'confirm.deleteTitle': 'Endgültig löschen?',
   'confirm.deleteText': '„{title}“ wird dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.',
+  'confirm.linkTitle': 'Symlink erkannt – löschen?',
+  'confirm.linkText': '„{title}“ ist ein symbolischer Link. „Ja“ verschiebt nur den Link in den Papierkorb. Die Datei, auf die er zeigt, bleibt unverändert an ihrem Ort.',
+  'confirm.linkedFolderTitle': 'Verlinkter Ordner erkannt – löschen?',
+  'confirm.linkedFolderText':
+    '„{title}“ liegt in einem verlinkten Ordner. „Ja“ verschiebt die echte Datei aus diesem Ordner in den Papierkorb des Workspace. Beim Wiederherstellen kommt sie in den Hauptordner des Workspace, nicht zurück in den verlinkten Ordner.',
 
   'import.summary': '{imported} importiert, {skipped} übersprungen (bereits vorhanden).',
   'import.done': 'Import abgeschlossen',
@@ -223,6 +228,8 @@ export const de = {
 
   // Generic dialog buttons
   'dialog.cancel': 'Abbrechen',
+  'dialog.yes': 'Ja',
+  'dialog.no': 'Nein',
   'dialog.skip': 'Überspringen',
   'dialog.apply': 'Übernehmen',
   'dialog.ok': 'OK',

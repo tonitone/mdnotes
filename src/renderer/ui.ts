@@ -41,6 +41,8 @@ interface DialogButton<T> {
   text: string;
   value: T;
   design?: 'Emphasized' | 'Negative' | 'Transparent' | 'Default';
+  /** Needed when the dialog's initial focus is this button. */
+  id?: string;
 }
 
 /**
@@ -52,7 +54,7 @@ function openDialog<T>(headerText: string, content: Node[], buttons: Array<Dialo
     let result = cancelValue;
     const footer = el('div', { className: 'dialog-footer', 'attr:slot': 'footer' });
     for (const button of buttons) {
-      const b = el('ui5-button', { design: button.design ?? 'Default' }, [button.text]);
+      const b = el('ui5-button', { design: button.design ?? 'Default', ...(button.id ? { id: button.id } : {}) }, [button.text]);
       b.addEventListener('click', () => {
         result = button.value;
         dialog.open = false;
@@ -72,20 +74,33 @@ function openDialog<T>(headerText: string, content: Node[], buttons: Array<Dialo
   });
 }
 
+export interface ConfirmOptions {
+  /** Text of the cancelling button (default "Cancel"). */
+  cancelText?: string;
+  /**
+   * Starts with the focus on the cancelling button, for actions that are hard
+   * to reverse: Enter on the initial focus then cancels.
+   */
+  focusCancel?: boolean;
+}
+
 export function confirmDialog(
   headerText: string,
   text: string,
   confirmText: string,
   design: 'Negative' | 'Emphasized' = 'Negative',
+  options: ConfirmOptions = {},
 ): Promise<boolean> {
+  const cancelId = options.focusCancel ? `confirm-cancel-${Date.now()}` : undefined;
   return openDialog(
     headerText,
     [el('p', {}, [text])],
     [
       { text: confirmText, value: true, design },
-      { text: t('dialog.cancel'), value: false, design: 'Transparent' },
+      { text: options.cancelText ?? t('dialog.cancel'), value: false, design: 'Transparent', id: cancelId },
     ],
     false,
+    cancelId,
   );
 }
 

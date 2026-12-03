@@ -343,6 +343,23 @@ test('confirm dialog for permanent deletion', async ({ page }) => {
   await closeDialog(page);
 });
 
+test('confirm dialog for moving a symbolic link to the trash, "No" focused', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() =>
+    (window as unknown as { __mdnotesExternalFile: (path: string, text: string, link: string) => Promise<void> }).__mdnotesExternalFile(
+      'link.md',
+      '# Linkziel',
+      'link',
+    ),
+  );
+  await openNote(page, 'Linkziel');
+  await page.locator('#deleteButton').click();
+  await expect(dialog(page).locator('ui5-button', { hasText: 'Nein' })).toBeFocused();
+  await expectNoSeriousViolations(page, 'link confirm');
+  await closeDialog(page);
+  await expect(page.locator('#deleteButton')).toBeFocused();
+});
+
 test('prompt dialog for renaming a label', async ({ page }) => {
   await openApp(page);
   await page.locator('#labelList ui5-li').first().click();

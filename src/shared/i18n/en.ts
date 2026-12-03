@@ -193,6 +193,11 @@ export const en: Messages = {
 
   'confirm.deleteTitle': 'Delete permanently?',
   'confirm.deleteText': '“{title}” will be deleted permanently. This cannot be undone.',
+  'confirm.linkTitle': 'Symbolic link detected – delete?',
+  'confirm.linkText': '“{title}” is a symbolic link. “Yes” moves only the link to the trash. The file it points to stays unchanged where it is.',
+  'confirm.linkedFolderTitle': 'Linked folder detected – delete?',
+  'confirm.linkedFolderText':
+    '“{title}” lies in a linked folder. “Yes” moves the real file out of that folder into the workspace trash. Restoring puts it into the main workspace folder, not back into the linked folder.',
 
   'import.summary': '{imported} imported, {skipped} skipped (already present).',
   'import.done': 'Import finished',
@@ -212,6 +217,8 @@ export const en: Messages = {
   'label.renameHint': 'If a label with this name already exists, both are merged.',
 
   'dialog.cancel': 'Cancel',
+  'dialog.yes': 'Yes',
+  'dialog.no': 'No',
   'dialog.skip': 'Skip',
   'dialog.apply': 'Apply',
   'dialog.ok': 'OK',
