@@ -75,6 +75,66 @@ test.describe('versions', () => {
     await expect(page.locator('#announcer')).toContainText('Blöcke übernommen');
   });
 
+  test('F7 and Shift+F7 move between the changed blocks, wrapping around', async ({ page }) => {
+    await openApp(page);
+    await openNote(page, 'Sprint-Planung');
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Q4');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nNeue Zeile');
+    await page.locator('#versionsButton').click();
+
+    const dialog = page.locator('ui5-dialog');
+    const position = dialog.locator('.versions-position');
+    const take = (n: number) => dialog.locator(`.versions-take[data-chunk="${n}"] ui5-button`);
+    await expect(dialog.locator('.versions-summary')).toContainText('2 Änderungen');
+    await expect(position).toHaveText('');
+
+    // The shortcut moves the focus to the block's take button.
+    await page.keyboard.press('F7');
+    await expect(position).toHaveText('Block 1 von 2');
+    await expect(take(0)).toBeFocused();
+    await page.keyboard.press('F7');
+    await expect(position).toHaveText('Block 2 von 2');
+    await expect(take(1)).toBeFocused();
+    await page.keyboard.press('F7');
+    await expect(position).toHaveText('Block 1 von 2');
+    await page.keyboard.press('Shift+F7');
+    await expect(position).toHaveText('Block 2 von 2');
+    await expect(take(1)).toBeFocused();
+
+    // Enter takes the block; the next F7 goes to the remaining one.
+    await page.keyboard.press('Enter');
+    await expect(dialog.locator('.versions-summary')).toContainText('1 Änderung');
+    await expect(position).toHaveText('');
+    await page.keyboard.press('F7');
+    await expect(position).toHaveText('Block 1 von 1');
+
+    // The buttons do the same and keep the focus.
+    const next = dialog.locator('ui5-button', { hasText: 'Nächster Block' });
+    await expect(next).toHaveJSProperty('tooltip', 'Zum nächsten geänderten Block (F7)');
+    await next.click();
+    await expect(position).toHaveText('Block 1 von 1');
+    await expect(next).toBeFocused();
+  });
+
+  test('the block buttons are disabled when the version is identical', async ({ page }) => {
+    await openApp(page);
+    await openNote(page, 'Sprint-Planung');
+    await editor(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nNeue Zeile');
+    await page.locator('#versionsButton').click();
+    const dialog = page.locator('ui5-dialog');
+    await expect(dialog.locator('ui5-button', { hasText: 'Nächster Block' })).toHaveJSProperty('disabled', false);
+    await dialog.locator('.versions-take ui5-button').first().click();
+    await expect(dialog.locator('.versions-summary')).toContainText('identisch');
+    await expect(dialog.locator('ui5-button', { hasText: 'Nächster Block' })).toHaveJSProperty('disabled', true);
+    await expect(dialog.locator('ui5-button', { hasText: 'Voriger Block' })).toHaveJSProperty('disabled', true);
+  });
+
   test('reset taken blocks', async ({ page }) => {
     await openApp(page);
     await openNote(page, 'Sprint-Planung');

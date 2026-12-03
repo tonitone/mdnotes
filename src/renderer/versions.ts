@@ -1,4 +1,4 @@
-import { MergeView } from '@codemirror/merge';
+import { MergeView, type Chunk } from '@codemirror/merge';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { NoteDoc, NotesApi, VersionSummary } from '../shared/api';
@@ -13,6 +13,8 @@ import { cspNonce } from './editor/csp';
  * two sides, each changed block has a button that takes the block from the
  * version into a working copy of the current text. Blocks can come from
  * several versions; nothing is saved before "Save taken blocks".
+ * F7 and Shift+F7 (or the "Next block" and "Previous block" buttons) move to
+ * the next and previous changed block, wrapping around at the ends.
  */
 
 /** What the dialog saved. */
@@ -69,6 +71,19 @@ function takeChunk(view: MergeView, index: number): boolean {
   return true;
 }
 
+/** Index of the block after (`step` 1) or before (`step` -1) block `from`, wrapping around; -1 without blocks. */
+function nextChunkIndex(count: number, from: number, step: 1 | -1): number {
+  if (count === 0) return -1;
+  if (from < 0 || from >= count) return step === 1 ? 0 : count - 1;
+  return (from + step + count) % count;
+}
+
+/** Moves the selection of both sides to a block and scrolls it into the middle. */
+function revealChunk(view: MergeView, chunk: Chunk): void {
+  view.a.dispatch({ selection: { anchor: chunk.fromA }, effects: EditorView.scrollIntoView(chunk.fromA, { y: 'center' }) });
+  view.b.dispatch({ selection: { anchor: chunk.fromB }, effects: EditorView.scrollIntoView(chunk.fromB, { y: 'center' }) });
+}
+
 /** Wrappers of the take buttons; the merge view tags each with `data-chunk`. */
 function takeControls(host: HTMLElement): HTMLElement[] {
   return [...host.querySelectorAll<HTMLElement>('.versions-take')];
@@ -103,6 +118,8 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
     let loading = false;
     // True while a restore is written; the dialog stays open until the result is known.
     let writing = false;
+    // Block reached with F7/Shift+F7 or the block buttons; -1 before the first jump.
+    let currentChunk = -1;
 
     const list = el('ui5-list', { accessibleName: t('versions.list'), noDataText: t('versions.none') });
     const summary = el('p', { className: 'versions-summary', 'attr:role': 'status', 'attr:aria-live': 'polite' });
@@ -111,12 +128,20 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
     const reset = el('ui5-button', { design: 'Transparent', disabled: true }, [t('versions.reset')]);
     const restore = el('ui5-button', { design: 'Default', disabled: true }, [t('versions.restore')]);
     const close = el('ui5-button', { design: 'Transparent' }, [t('dialog.close')]);
+    const previousBlock = el('ui5-button', { design: 'Transparent', icon: 'navigation-up-arrow', tooltip: t('versions.previousBlockHint'), disabled: true }, [
+      t('versions.previousBlock'),
+    ]);
+    const nextBlock = el('ui5-button', { design: 'Transparent', icon: 'navigation-down-arrow', tooltip: t('versions.nextBlockHint'), disabled: true }, [
+      t('versions.nextBlock'),
+    ]);
+    const position = el('span', { className: 'versions-position', 'attr:role': 'status', 'attr:aria-live': 'polite' });
 
     const content = versions.length
       ? el('div', { className: 'versions-layout' }, [
           el('div', { className: 'versions-timeline' }, [list]),
           el('div', { className: 'versions-detail' }, [
             summary,
+            el('div', { className: 'versions-nav' }, [previousBlock, nextBlock, position]),
             el('div', { className: 'versions-columns', 'attr:aria-hidden': 'true' }, [
               el('span', {}, [t('versions.selected')]),
               el('span'),
@@ -144,6 +169,9 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
       apply.disabled = busy || !pending;
       reset.disabled = busy || !pending;
       restore.disabled = busy || !merge || versionText === current;
+      const noBlocks = busy || !merge || merge.chunks.length === 0;
+      previousBlock.disabled = noBlocks;
+      nextBlock.disabled = noBlocks;
       if (!merge || loading) return;
       summary.textContent = pending ? `${summarize(merge)} ${t('versions.pending')}` : summarize(merge);
     };
@@ -159,6 +187,28 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
       );
     };
 
+    /**
+     * Moves to the next or previous block. From the keyboard shortcut the focus
+     * goes to the block's take button, so Enter takes it; from the block
+     * buttons it stays on the button, so it can be pressed again.
+     */
+    const jump = (step: 1 | -1, focusTake: boolean) => {
+      if (loading || writing || !merge) return;
+      const index = nextChunkIndex(merge.chunks.length, currentChunk, step);
+      if (index < 0) return;
+      currentChunk = index;
+      revealChunk(merge, merge.chunks[index]!);
+      position.textContent = t('versions.blockPosition', { n: index + 1, count: merge.chunks.length });
+      if (!focusTake) return;
+      // The merge view renders the button once the block is scrolled into view.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const control = takeControls(diffHost).find((c) => Number(c.dataset.chunk) === index);
+          ((control?.firstElementChild as HTMLElement | null) ?? (step === 1 ? nextBlock : previousBlock)).focus();
+        }),
+      );
+    };
+
     const renderTakeControl = (): HTMLElement => {
       const button = el('ui5-button', { design: 'Transparent', icon: 'arrow-right' });
       const wrapper = el('div', { className: 'versions-take' }, [button]);
@@ -169,6 +219,9 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
         const index = Number(wrapper.dataset.chunk);
         if (loading || writing || !merge || !takeChunk(merge, index)) return;
         working = merge.b.state.doc.toString();
+        // The next block now has this number: the next F7 goes there.
+        currentChunk = index - 1;
+        position.textContent = '';
         refresh();
         // The block's button disappears; the next block takes its number.
         focusTakeControl(index, apply);
@@ -203,6 +256,8 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
       if (seq !== loadSeq || writing) return;
       loading = false;
       versionText = text;
+      currentChunk = -1;
+      position.textContent = '';
       observer?.disconnect();
       merge?.destroy();
       merge = new MergeView({
@@ -276,6 +331,13 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
     });
     close.addEventListener('click', () => {
       if (!writing) dialog.open = false;
+    });
+    previousBlock.addEventListener('click', () => jump(-1, false));
+    nextBlock.addEventListener('click', () => jump(1, false));
+    dialog.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'F7' || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      jump(event.shiftKey ? -1 : 1, true);
     });
     // Escape and other close attempts wait for a running write.
     dialog.addEventListener('before-close', (event: Event) => {
