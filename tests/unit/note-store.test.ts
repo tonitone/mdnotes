@@ -437,6 +437,21 @@ describe('NoteStore with links in browser mode (MemoryFs)', () => {
     assert.equal(plain.fileName, 'drin.md');
     assert.equal(await store.linkKind(plain.id), 'none');
   });
+
+  it('refuses every mismatch between the confirmed and the current kind', async () => {
+    const fs = new MemoryFs();
+    fs.putExternal('link.md', text(LINK, 'Link'), undefined, 'link');
+    const store = new NoteStore(fs);
+    await store.scan();
+    // The link was replaced by a regular file after the dialog was answered.
+    fs.putExternal('link.md', text(LINK, 'Ersatz'), undefined, 'none');
+    await assert.rejects(store.trash(LINK, new Date(), 'link'), /Not confirmed/);
+    await assert.rejects(store.trash(LINK, new Date(), 'linkedFolder'), /Not confirmed/);
+    assert.equal(await fs.read('link.md'), text(LINK, 'Ersatz'), 'the replacement stays in place');
+    assert.deepEqual(await fs.listTrash(), []);
+    await store.trash(LINK, new Date(), 'none');
+    assert.equal((await fs.listTrash()).length, 1);
+  });
 });
 
 describe('normalizeLabels', () => {

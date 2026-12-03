@@ -147,9 +147,9 @@ export interface NotesApi {
   /** Whether a note is a link or lies in a linked folder, to ask before moving it to the trash. */
   noteLinkKind(id: string): Promise<LinkKind>;
   /**
-   * Moves a note to the trash and returns the name of its trash entry. A link
-   * or a note in a linked folder is only moved when `confirmed` matches what
-   * the file system reports at that moment (see `noteLinkKind`).
+   * Moves a note to the trash and returns the name of its trash entry. The
+   * note is only moved when `confirmed` (default `none`) matches what the file
+   * system reports at that moment (see `noteLinkKind`).
    */
   trashNote(id: string, confirmed?: LinkKind): Promise<string>;
   listTrash(): Promise<TrashEntry[]>;

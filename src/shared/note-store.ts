@@ -29,7 +29,7 @@ interface Entry {
   text: string;
 }
 
-/** Thrown when a link or a note in a linked folder would be moved to the trash without matching confirmation. */
+/** Thrown when the kind of a note (plain, link, linked folder) differs from the one the user confirmed. */
 export class LinkNotConfirmedError extends Error {
   constructor(
     fileName: string,
@@ -534,15 +534,16 @@ export class NoteStore {
 
   /**
    * Moves a note to the trash and returns the name of its trash entry (for "Undo").
-   * A link or a note in a linked folder is only moved if `confirmed` names
-   * what the file system reports right now, so a change after the user
-   * confirmed never moves something else than what the dialog described.
+   * `confirmed` must name exactly what the file system reports right now
+   * (`none` for a plain note), so a change after the user confirmed, in
+   * either direction, never moves something else than what the dialog
+   * described.
    */
   trash(id: string, now: Date = new Date(), confirmed: LinkKind = 'none'): Promise<string> {
     return this.serial(async () => {
       const e = this.entry(id);
       const kind = await this.fs.linkKind(e.fileName);
-      if (kind !== 'none' && kind !== confirmed) throw new LinkNotConfirmedError(e.fileName, kind);
+      if (kind !== confirmed) throw new LinkNotConfirmedError(e.fileName, kind);
       // The trash is flat: the folder is not kept, restore puts the note into the root.
       const trashName = `${now.getTime()}--${baseName(e.fileName)}`;
       await this.fs.moveToTrash(e.fileName, trashName);

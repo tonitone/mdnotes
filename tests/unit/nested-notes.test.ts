@@ -288,6 +288,25 @@ describe('NodeFs with subfolders and links', () => {
     assert.deepEqual(await readdir(outside), ['ziel.md']);
   });
 
+  it('refuses a stale link confirmation when the link was replaced by a regular file', { skip: !linksWork }, async () => {
+    const target = path.join(outside, 'ziel.md');
+    await writeFile(target, note(ID_A, 'Ziel'));
+    const entry = path.join(root, 'link.md');
+    await symlink(target, entry);
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await store.linkKind(ID_A), 'link');
+
+    // Another program replaces the link with a regular file after the dialog was answered.
+    await rm(entry);
+    await writeFile(entry, note(ID_A, 'Ersatz'));
+    await assert.rejects(store.trash(ID_A, new Date(), 'link'), /Not confirmed/);
+    assert.ok((await lstat(entry)).isFile());
+    assert.equal(await readFile(entry, 'utf8'), note(ID_A, 'Ersatz'), 'the replacement stays in place');
+    assert.deepEqual(await readdir(root), ['link.md'], 'nothing moved to the trash');
+    assert.equal(await readFile(target, 'utf8'), note(ID_A, 'Ziel'));
+  });
+
   it('moves a note out of a linked folder only after confirmation', { skip: !linksWork }, async () => {
     await mkdir(path.join(outside, 'ordner'));
     const real = path.join(outside, 'ordner', 'drin.md');
