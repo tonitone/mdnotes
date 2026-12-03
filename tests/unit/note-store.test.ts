@@ -412,6 +412,48 @@ for (const backend of backends) {
   });
 }
 
+describe('NoteStore with links in browser mode (MemoryFs)', () => {
+  const text = (id: string, title: string) => `---\nid: ${id}\nlabels: []\ncreated: 2026-01-01T00:00:00.000Z\n---\n# ${title}`;
+  const LINK = '01JAB3K9ZZ4QWERTYVPASD0011';
+  const IN_LINKED = '01JAB3K9ZZ4QWERTYVPASD0012';
+
+  it('asks for the matching confirmation and keeps a link a link after restoring', async () => {
+    const fs = new MemoryFs();
+    fs.putExternal('link.md', text(LINK, 'Link'), undefined, 'link');
+    fs.putExternal('verlinkt/drin.md', text(IN_LINKED, 'Drin'), undefined, 'linkedFolder');
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await store.linkKind(LINK), 'link');
+    assert.equal(await store.linkKind(IN_LINKED), 'linkedFolder');
+
+    await assert.rejects(store.trash(LINK), /Not confirmed/);
+    await assert.rejects(store.trash(IN_LINKED, new Date(), 'link'), /Not confirmed/);
+    assert.equal(store.summaries().length, 2, 'nothing moved without confirmation');
+
+    const link = await store.restore(await store.trash(LINK, new Date(), 'link'));
+    assert.equal(await store.linkKind(link.id), 'link');
+    // The trash is flat: the file from the linked folder comes back into the root as a plain file.
+    const plain = await store.restore(await store.trash(IN_LINKED, new Date(), 'linkedFolder'));
+    assert.equal(plain.fileName, 'drin.md');
+    assert.equal(await store.linkKind(plain.id), 'none');
+  });
+
+  it('refuses every mismatch between the confirmed and the current kind', async () => {
+    const fs = new MemoryFs();
+    fs.putExternal('link.md', text(LINK, 'Link'), undefined, 'link');
+    const store = new NoteStore(fs);
+    await store.scan();
+    // The link was replaced by a regular file after the dialog was answered.
+    fs.putExternal('link.md', text(LINK, 'Ersatz'), undefined, 'none');
+    await assert.rejects(store.trash(LINK, new Date(), 'link'), /Not confirmed/);
+    await assert.rejects(store.trash(LINK, new Date(), 'linkedFolder'), /Not confirmed/);
+    assert.equal(await fs.read('link.md'), text(LINK, 'Ersatz'), 'the replacement stays in place');
+    assert.deepEqual(await fs.listTrash(), []);
+    await store.trash(LINK, new Date(), 'none');
+    assert.equal((await fs.listTrash()).length, 1);
+  });
+});
+
 describe('normalizeLabels', () => {
   it('shortens labels to 40 characters and trims the result', () => {
     assert.deepEqual(normalizeLabels(['a'.repeat(45)]), ['a'.repeat(40)]);

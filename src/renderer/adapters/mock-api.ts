@@ -1,6 +1,6 @@
 import type { BackupInfo, BackupSettings, ExportFormat, ImportReport, NotesApi, NotesChangedEvent } from '../../shared/api';
 import { assetNameFor, assetNameFromPath, attachmentNameFor, attachmentNameFromPath, isAllowedAttachment, isImageAssetName } from '../../shared/assets';
-import { MemoryFs } from '../../shared/fs-port';
+import { MemoryFs, type LinkKind } from '../../shared/fs-port';
 import { markdownToHtmlDocument } from '../../shared/markdown/html';
 import { markdownToWiki } from '../../shared/markdown/wiki';
 import { newId, parseNote, serializeNote, slugify, titleFromBody } from '../../shared/note';
@@ -80,7 +80,8 @@ declare global {
     __mdnotesExports?: MockExport[];
     /** e2e tests: change a note's file as if another program did it. */
     __mdnotesExternalEdit?: (id: string, body: string) => Promise<void>;
-    __mdnotesExternalFile?: (path: string, text: string) => Promise<void>;
+    /** `link` simulates a symbolic link or a file in a linked folder. */
+    __mdnotesExternalFile?: (path: string, text: string, link?: LinkKind) => Promise<void>;
     /** e2e tests: attachments opened or shown in the folder, as `open:assets/…` or `reveal:assets/…`. */
     __mdnotesAttachmentActions?: string[];
     /** e2e tests: delay in ms before an image or attachment is stored, to test notes switched meanwhile. */
@@ -189,8 +190,8 @@ export async function createMockApi(): Promise<NotesApi> {
     changeListeners.forEach((listener) => listener(event));
   };
   // Tests only: a file that appears outside the app, e.g. in a subfolder.
-  window.__mdnotesExternalFile = async (path, text) => {
-    fs.putExternal(path, text);
+  window.__mdnotesExternalFile = async (path, text, link) => {
+    fs.putExternal(path, text, undefined, link);
     const event = await store.refresh();
     changeListeners.forEach((listener) => listener(event));
   };
@@ -218,7 +219,8 @@ export async function createMockApi(): Promise<NotesApi> {
     setPinned: (id, pinned) => store.setPinned(id, pinned),
     searchNotes: async (query) => store.search(query),
 
-    trashNote: (id) => store.trash(id),
+    noteLinkKind: (id) => store.linkKind(id),
+    trashNote: (id, confirmed) => store.trash(id, new Date(), confirmed),
     listTrash: () => store.listTrash(),
     readTrash: (name) => store.readTrash(name),
     restoreFromTrash: (name) => store.restore(name),

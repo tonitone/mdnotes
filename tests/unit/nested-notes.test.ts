@@ -237,7 +237,7 @@ describe('NodeFs with subfolders and links', () => {
     assert.ok((await lstat(path.join(root, ...renamed.fileName.split('/')))).isSymbolicLink());
     assert.deepEqual(await readdir(outside), ['ziel.md']);
 
-    const trashName = await store.trash(ID_A);
+    const trashName = await store.trash(ID_A, new Date(), 'link');
     assert.ok((await lstat(path.join(root, '.trash', trashName))).isSymbolicLink());
     assert.match(await readFile(target, 'utf8'), /# Umbenannt/, 'target untouched by trash');
 
@@ -246,10 +246,84 @@ describe('NodeFs with subfolders and links', () => {
     assert.ok((await lstat(restoredPath)).isSymbolicLink());
     assert.equal(path.resolve(root, await readlink(restoredPath)), target);
 
-    await store.trash(ID_A);
+    await store.trash(ID_A, new Date(), 'link');
     const [entry] = await store.listTrash();
     await store.deleteFromTrash(entry.trashName);
     assert.match(await readFile(target, 'utf8'), /# Umbenannt/, 'deleting from the trash keeps the target');
+  });
+
+  const note = (id: string, title: string) => `---\nid: ${id}\nlabels: []\ncreated: 2026-01-01T00:00:00.000Z\n---\n# ${title}`;
+
+  it('tells plain notes, links and notes in linked folders apart', { skip: !linksWork }, async () => {
+    await mkdir(path.join(root, 'echt'));
+    await writeFile(path.join(root, 'echt', 'plain.md'), '# Plain');
+    await writeFile(path.join(outside, 'ziel.md'), '# Ziel');
+    await symlink(path.join(outside, 'ziel.md'), path.join(root, 'echt', 'link.md'));
+    await mkdir(path.join(outside, 'ordner', 'tief'), { recursive: true });
+    await writeFile(path.join(outside, 'ordner', 'tief', 'drin.md'), '# Drin');
+    await symlink(path.join(outside, 'ordner'), path.join(root, 'verlinkt'));
+    assert.equal(await fs.linkKind('echt/plain.md'), 'none');
+    assert.equal(await fs.linkKind('echt/link.md'), 'link');
+    assert.equal(await fs.linkKind('verlinkt/tief/drin.md'), 'linkedFolder');
+  });
+
+  it('moves a link only with matching confirmation, and never its target', { skip: !linksWork }, async () => {
+    const target = path.join(outside, 'ziel.md');
+    await writeFile(target, note(ID_A, 'Ziel'));
+    await symlink(target, path.join(root, 'link.md'));
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await store.linkKind(ID_A), 'link');
+
+    for (const confirmed of ['none', 'linkedFolder'] as const) {
+      await assert.rejects(store.trash(ID_A, new Date(), confirmed), /Not confirmed/);
+      assert.ok((await lstat(path.join(root, 'link.md'))).isSymbolicLink(), 'link stays in place');
+      assert.deepEqual(await readdir(root), ['link.md'], 'nothing moved to the trash');
+    }
+
+    const trashName = await store.trash(ID_A, new Date(), 'link');
+    assert.deepEqual(await readdir(root).then((names) => names.sort()), ['.trash']);
+    assert.ok((await lstat(path.join(root, '.trash', trashName))).isSymbolicLink(), 'only the link entry is in the trash');
+    assert.equal(await readFile(target, 'utf8'), note(ID_A, 'Ziel'), 'target unchanged');
+    assert.deepEqual(await readdir(outside), ['ziel.md']);
+  });
+
+  it('refuses a stale link confirmation when the link was replaced by a regular file', { skip: !linksWork }, async () => {
+    const target = path.join(outside, 'ziel.md');
+    await writeFile(target, note(ID_A, 'Ziel'));
+    const entry = path.join(root, 'link.md');
+    await symlink(target, entry);
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await store.linkKind(ID_A), 'link');
+
+    // Another program replaces the link with a regular file after the dialog was answered.
+    await rm(entry);
+    await writeFile(entry, note(ID_A, 'Ersatz'));
+    await assert.rejects(store.trash(ID_A, new Date(), 'link'), /Not confirmed/);
+    assert.ok((await lstat(entry)).isFile());
+    assert.equal(await readFile(entry, 'utf8'), note(ID_A, 'Ersatz'), 'the replacement stays in place');
+    assert.deepEqual(await readdir(root), ['link.md'], 'nothing moved to the trash');
+    assert.equal(await readFile(target, 'utf8'), note(ID_A, 'Ziel'));
+  });
+
+  it('moves a note out of a linked folder only after confirmation', { skip: !linksWork }, async () => {
+    await mkdir(path.join(outside, 'ordner'));
+    const real = path.join(outside, 'ordner', 'drin.md');
+    await writeFile(real, note(ID_A, 'Drin'));
+    await symlink(path.join(outside, 'ordner'), path.join(root, 'verlinkt'));
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await store.linkKind(ID_A), 'linkedFolder');
+
+    await assert.rejects(store.trash(ID_A), /Not confirmed/);
+    assert.equal(await readFile(real, 'utf8'), note(ID_A, 'Drin'), 'file stays in the linked folder');
+
+    // Confirmed: the real file moves into the workspace trash (owner decision on #92).
+    const trashName = await store.trash(ID_A, new Date(), 'linkedFolder');
+    assert.deepEqual(await readdir(path.join(outside, 'ordner')), []);
+    assert.ok((await lstat(path.join(root, '.trash', trashName))).isFile());
+    assert.equal(await readFile(path.join(root, '.trash', trashName), 'utf8'), note(ID_A, 'Drin'));
   });
 });
 

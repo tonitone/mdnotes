@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -253,6 +253,69 @@ test('shows the subfolder in the folder tree and filters by it', async () => {
   await page.locator('#shell').getByRole('link', { name: 'mdnotes', exact: true }).click();
   await expect(listItems().filter({ hasText: 'Hallo' })).toHaveCount(1);
   await expect(listItems().filter({ hasText: 'Hallo' })).toBeVisible();
+});
+
+test('asks before moving a link or a note in a linked folder to the trash, and keeps the link target', async () => {
+  test.skip(process.platform === 'win32', 'symbolic links need extra rights on Windows');
+  const outside = path.join(root, 'link-targets');
+  await mkdir(path.join(outside, 'ordner'), { recursive: true });
+  const target = path.join(outside, 'ziel.md');
+  const inLinked = path.join(outside, 'ordner', 'drin.md');
+  // With front matter, so opening the notes never writes an ID into the files.
+  const linkText = '---\nid: 01JAB3K9ZZ4QWERTYVPASD5601\nlabels: []\ncreated: 2026-10-01T10:00:00.000Z\n---\n# Linkziel\n';
+  const linkedText = '---\nid: 01JAB3K9ZZ4QWERTYVPASD5602\nlabels: []\ncreated: 2026-10-01T10:00:00.000Z\n---\n# Im verlinkten Ordner\n';
+  await writeFile(target, linkText);
+  await writeFile(inLinked, linkedText);
+  await symlink(target, path.join(workspace, 'link.md'));
+  await symlink(path.join(outside, 'ordner'), path.join(workspace, 'verlinkt'), 'dir');
+  await expect(listItems().filter({ hasText: 'Linkziel' })).toHaveCount(1, { timeout: 10_000 });
+  await expect(listItems().filter({ hasText: 'Im verlinkten Ordner' })).toHaveCount(1, { timeout: 10_000 });
+  const trash = path.join(workspace, '.trash');
+  const trashed = async () => (await readdir(trash)).length;
+  const before = await trashed();
+  const dialog = page.locator('ui5-dialog');
+  const no = dialog.locator('ui5-button', { hasText: /^Nein$/ });
+  const unchanged = async () => {
+    expect((await lstat(path.join(workspace, 'link.md'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(target, 'utf8')).toBe(linkText);
+    expect(await trashed()).toBe(before);
+  };
+
+  // Enter on the initial focus ("No") and Escape both cancel.
+  await listItems().filter({ hasText: 'Linkziel' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(dialog).toHaveJSProperty('headerText', 'Symlink erkannt – löschen?');
+  await expect(no).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await unchanged();
+  await page.locator('#deleteButton').click();
+  await expect(no).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await unchanged();
+
+  // "Yes" moves only the link entry; the target stays.
+  await page.locator('#deleteButton').click();
+  await dialog.locator('ui5-button', { hasText: /^Ja$/ }).click();
+  await expect.poll(trashed).toBe(before + 1);
+  const entry = (await readdir(trash)).find((name) => name.endsWith('--link.md'))!;
+  expect((await lstat(path.join(trash, entry))).isSymbolicLink()).toBe(true);
+  expect(await readFile(target, 'utf8')).toBe(linkText);
+  expect(await readdir(outside)).toEqual(expect.arrayContaining(['ziel.md', 'ordner']));
+
+  // A note in a linked folder: cancelled first, then confirmed; the real file moves into the trash.
+  await listItems().filter({ hasText: 'Im verlinkten Ordner' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(dialog).toHaveJSProperty('headerText', 'Verlinkter Ordner erkannt – löschen?');
+  await expect(no).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await readFile(inLinked, 'utf8')).toBe(linkedText);
+  await page.locator('#deleteButton').click();
+  await dialog.locator('ui5-button', { hasText: /^Ja$/ }).click();
+  await expect.poll(trashed).toBe(before + 2);
+  expect(await readdir(path.join(outside, 'ordner'))).toEqual([]);
 });
 
 test('reports no Content Security Policy violations', async () => {

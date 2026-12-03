@@ -32,7 +32,8 @@ const api: NotesApi = {
   setPinned: (id, pinned) => ipcRenderer.invoke('notes:setPinned', id, pinned),
   searchNotes: (query) => ipcRenderer.invoke('notes:search', query),
 
-  trashNote: (id) => ipcRenderer.invoke('trash:move', id),
+  noteLinkKind: (id) => ipcRenderer.invoke('notes:linkKind', id),
+  trashNote: (id, confirmed) => ipcRenderer.invoke('trash:move', id, confirmed ?? 'none'),
   listTrash: () => ipcRenderer.invoke('trash:list'),
   readTrash: (name) => ipcRenderer.invoke('trash:read', name),
   restoreFromTrash: (name) => ipcRenderer.invoke('trash:restore', name),

@@ -7,6 +7,7 @@
  * variant is running.
  */
 
+import type { LinkKind } from './fs-port';
 import type { LanguageChoice, Locale } from './i18n';
 import type { NoteSort } from './note-list';
 
@@ -143,8 +144,14 @@ export interface NotesApi {
   /** Full-text search; every word must occur in title or body. */
   searchNotes(query: string): Promise<SearchHit[]>;
 
-  /** Moves a note to the trash and returns the name of its trash entry. */
-  trashNote(id: string): Promise<string>;
+  /** Whether a note is a link or lies in a linked folder, to ask before moving it to the trash. */
+  noteLinkKind(id: string): Promise<LinkKind>;
+  /**
+   * Moves a note to the trash and returns the name of its trash entry. The
+   * note is only moved when `confirmed` (default `none`) matches what the file
+   * system reports at that moment (see `noteLinkKind`).
+   */
+  trashNote(id: string, confirmed?: LinkKind): Promise<string>;
   listTrash(): Promise<TrashEntry[]>;
   readTrash(trashName: string): Promise<string>;
   restoreFromTrash(trashName: string): Promise<NoteSummary>;

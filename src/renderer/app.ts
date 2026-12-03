@@ -1447,7 +1447,19 @@ export class App {
     await this.flush();
     const title = this.notes.find((n) => n.id === id)?.title ?? '';
     try {
-      const trashName = await this.api.trashNote(id);
+      // A link or a note in a linked folder is moved only after confirmation; the main process checks again before moving.
+      const kind = await this.api.noteLinkKind(id);
+      if (kind !== 'none') {
+        const ok = await confirmDialog(
+          t(kind === 'link' ? 'confirm.linkTitle' : 'confirm.linkedFolderTitle'),
+          t(kind === 'link' ? 'confirm.linkText' : 'confirm.linkedFolderText', { title }),
+          t('dialog.yes'),
+          'Negative',
+          { cancelText: t('dialog.no'), focusCancel: true },
+        );
+        if (!ok || this.currentId !== id) return;
+      }
+      const trashName = await this.api.trashNote(id, kind);
       this.notes = this.notes.filter((n) => n.id !== id);
       this.closeEditor();
       this.renderLibrary();

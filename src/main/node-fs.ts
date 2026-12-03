@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { constants, promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { FileExistsError, type FsPort } from '../shared/fs-port';
+import { FileExistsError, type FsPort, type LinkKind } from '../shared/fs-port';
 import { readAssetFile, writeAssetFile } from './asset-policy';
 import { HISTORY_DIR, VERSION_NAME_RE } from '../shared/history';
 import { isNoteId } from '../shared/note';
@@ -210,6 +210,20 @@ export class NodeFs implements FsPort {
 
   async rename(from: string, to: string): Promise<void> {
     await this.move(this.resolve(from), this.resolve(to), from.toLowerCase() === to.toLowerCase(), to);
+  }
+
+  /**
+   * Checks the entry itself first, then each folder between the workspace
+   * root and the note. The root may itself be a link; that does not count.
+   */
+  async linkKind(name: string): Promise<LinkKind> {
+    const file = this.resolve(name);
+    if ((await fsp.lstat(file)).isSymbolicLink()) return 'link';
+    const parts = name.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      if ((await fsp.lstat(path.join(this.root, ...parts.slice(0, i)))).isSymbolicLink()) return 'linkedFolder';
+    }
+    return 'none';
   }
 
   async listTrash(): Promise<string[]> {

@@ -12,7 +12,8 @@ Ziel: WCAG 2.2 AA, wie sie EN 301 549 (Kapitel 11, Software) verlangt.
   schreibgeschützter Notiz, Hinweis bei Änderung von außen, Notizliste mit Datumsgruppen und
   angehefteter Notiz (Hell und Hoher Kontrast schwarz).
 - **Alle Menüs und Dialoge:** Darstellung, Sprache, Weitere Aktionen, Sortieren, Kontextmenü einer Notiz, Export, Versionen mit Diff,
-  Backup mit Aktionsmenü, Notizauswahl, Bestätigung „Endgültig löschen“, Eingabedialog.
+  Backup mit Aktionsmenü, Notizauswahl, Bestätigung „Endgültig löschen“,
+  Bestätigung „Symlink erkannt – löschen?“ (Fokus auf „Nein“), Eingabedialog.
 - **Tastatur:** Skip-Link als erster Tab-Stopp, F6/Shift+F6 zwischen den drei Bereichen,
   Esc und danach Tab verlässt den Editor, Fokus kehrt nach dem Schließen eines Dialogs zum
   auslösenden Knopf zurück.
