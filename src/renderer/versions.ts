@@ -335,16 +335,19 @@ export async function openVersionDialog(api: NotesApi, id: string, title: string
     });
     previousBlock.addEventListener('click', () => jump(-1, false));
     nextBlock.addEventListener('click', () => jump(1, false));
-    dialog.addEventListener('keydown', (event: KeyboardEvent) => {
-      if (event.key !== 'F7' || event.ctrlKey || event.metaKey || event.altKey) return;
+    // On the document, not the dialog: right after opening, the focus may not be inside the dialog yet.
+    const onKeydown = (event: KeyboardEvent) => {
+      if (!dialog.open || event.key !== 'F7' || event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
       jump(event.shiftKey ? -1 : 1, true);
-    });
+    };
+    document.addEventListener('keydown', onKeydown);
     // Escape and other close attempts wait for a running write.
     dialog.addEventListener('before-close', (event: Event) => {
       if (event.target === dialog && writing) event.preventDefault();
     });
     dialog.addEventListener('close', () => {
+      document.removeEventListener('keydown', onKeydown);
       observer?.disconnect();
       merge?.destroy();
       dialog.remove();
