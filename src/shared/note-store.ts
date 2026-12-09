@@ -558,7 +558,9 @@ export class NoteStore {
       // The folder is part of the trash name, so restore can put the note back. A real file from
       // a linked folder leaves that folder, so it is not remembered (it restores as a plain file in the root).
       const folder = kind === 'linkedFolder' ? '' : folderOf(e.fileName);
-      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder);
+      // `linkKind()` reports `link` before it looks at the folders, so a note link may lie below a
+      // linked folder: its long folder goes into a sidecar, never a hash (found among real folders only).
+      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder, kind !== 'link');
       if (!parseTrashName(trashName)?.folderInSidecar) {
         await this.fs.moveToTrash(e.fileName, trashName);
       } else {

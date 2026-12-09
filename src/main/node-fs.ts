@@ -136,9 +136,10 @@ export class NodeFs implements FsPort {
   }
 
   /**
-   * Real folders only: links are not followed. A trash entry only ever
-   * remembers a folder whose path had no link in it (a note in a linked
-   * folder is restored into the root), so this finds it again however the
+   * Real folders only: links are not followed. A hashed trash entry only ever
+   * stands for a folder whose path had no link in it (a note in a linked
+   * folder is restored into the root, a note link keeps a long folder in a
+   * sidecar instead of a hash), so this finds it again however the
    * note scan, which follows links and visits each folder once, went.
    * Without links there are no loops; the depth limit bounds the walk.
    */

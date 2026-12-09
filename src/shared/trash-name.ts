@@ -77,15 +77,22 @@ export async function folderHash(folder: string): Promise<string> {
   return (await sha256Hex(new TextEncoder().encode(folder))).slice(0, FOLDER_HASH_LENGTH);
 }
 
-/** The name of a trash entry. `folder` is `''` for a note in the root. */
-export async function trashNameFor(trashedAt: number, fileName: string, folder = ''): Promise<string> {
+/**
+ * The name of a trash entry. `folder` is `''` for a note in the root.
+ * `allowHash: false` stores a long folder in a sidecar instead of a hash: the
+ * hash is found again only among real folders (see `FsPort.listFolders()`),
+ * so a path that may contain a link (a note that is itself a link) must not use it.
+ */
+export async function trashNameFor(trashedAt: number, fileName: string, folder = '', allowHash = true): Promise<string> {
   const plain = `${trashedAt}--${fileName}`;
   if (!folder) return plain;
   const name = `${trashedAt}@${encodeFolder(folder)}--${fileName}`;
   if (byteLength(name) <= TRASH_NAME_MAX_BYTES) return name;
+  const sidecar = `${trashedAt}~-${fileName}`;
+  if (!allowHash) return sidecar;
   const hashed = `${trashedAt}#${await folderHash(folder)}--${fileName}`;
   // Never make an entry name longer than the plain one when the hash does not fit: the folder then goes into a sidecar.
-  return byteLength(hashed) <= FILE_NAME_LIMIT_BYTES ? hashed : `${trashedAt}~-${fileName}`;
+  return byteLength(hashed) <= FILE_NAME_LIMIT_BYTES ? hashed : sidecar;
 }
 
 /**
