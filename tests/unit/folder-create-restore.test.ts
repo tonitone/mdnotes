@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -380,6 +380,20 @@ for (const backend of backends) {
         assert.deepEqual(await b.listAll(), [`projekte/${fileName}`]);
       });
 
+      // Windows does not allow folder names that end with a space.
+      it('reads the sidecar folder exactly, spaces included', { skip: backend.name === 'NodeFs' && process.platform === 'win32' }, async () => {
+        await b.put(`Projekte /${fileName}`, noteText(ID_A, 'Lang'));
+        await b.mkdir('Projekte');
+        await store.scan();
+        const trashName = await store.trash(ID_A, at);
+        assert.equal(await b.fs.readTrash(await trashSidecarName(trashName)), 'Projekte ');
+        const fresh = new NoteStore(b.fs);
+        await fresh.scan();
+        const restored = await fresh.restore(trashName);
+        assert.equal(restored.fileName, `Projekte /${fileName}`);
+        assert.equal(restored.folderFallback, undefined);
+      });
+
       it('deletes the sidecar with the entry, and purges it with the entry or on its own', async () => {
         await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
         await b.put(`projekte/${'m'.repeat(227)}.md`, noteText(ID_B, 'Lang 2'));
@@ -510,7 +524,8 @@ describe('trash entry names', () => {
     assert.equal(parseTrashSidecarName('1700000000000--plan.md'), null);
     assert.equal(parseTrashName(name), null, 'a sidecar is not a trash entry');
     assert.ok(!TRASH_NAME_PATTERN.test(name), 'and is never accepted over IPC');
-    assert.equal(parseTrashSidecar('Büro/2026\n'), 'Büro/2026');
+    assert.equal(parseTrashSidecar('Büro/2026'), 'Büro/2026');
+    assert.equal(parseTrashSidecar('Projekte '), 'Projekte ', 'taken exactly, never trimmed');
     for (const bad of ['..', '../x', '/abs', 'C:\\x', '.git', 'a//b', '']) assert.equal(parseTrashSidecar(bad), '', bad);
   });
 
@@ -550,5 +565,75 @@ describe('isNoteFolder', () => {
   it('accepts the root and scanned folders only', () => {
     for (const ok of ['', 'a', 'a/b', 'projekte/assets', 'Büro 2026']) assert.ok(isNoteFolder(ok), ok);
     for (const bad of ['.', '..', 'a/..', '/a', 'a/', 'a\\b', '.git', 'a/.b', 'assets', 'node_modules']) assert.ok(!isNoteFolder(bad), bad);
+  });
+});
+
+describe('Trash folders with links (NodeFs)', { skip: process.platform === 'win32' }, () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'mdnotes-alias-'));
+  });
+  afterEach(() => rm(root, { recursive: true, force: true }));
+
+  it('finds a hashed folder again after a link to it was added', async () => {
+    await mkdir(path.join(root, LONG));
+    await writeFile(path.join(root, LONG, 'plan.md'), noteText(ID_A, 'Plan'));
+    const fs = new NodeFs(root);
+    const store = new NoteStore(fs);
+    await store.scan();
+    const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
+    assert.ok(parseTrashName(trashName)?.folderHash);
+    // Links before and after the real folder in any directory order: one of them is scanned first.
+    await symlink(path.join(root, LONG), path.join(root, 'aaa'));
+    await symlink(path.join(root, LONG), path.join(root, 'zzz'));
+    const folders = await fs.listFolders();
+    for (const f of [LONG, 'aaa', 'zzz']) assert.ok(folders.includes(f), f);
+    const fresh = new NoteStore(fs);
+    await fresh.scan();
+    const restored = await fresh.restore(trashName);
+    assert.equal(restored.fileName, `${LONG}/plan.md`);
+    assert.equal(restored.folderFallback, undefined);
+  });
+
+  it('lists subfolders under every path to a linked folder, bounded for link loops', async () => {
+    await mkdir(path.join(root, 'echt', 'unter'), { recursive: true });
+    await symlink(path.join(root, 'echt'), path.join(root, 'alias'));
+    await symlink(path.join(root, 'echt'), path.join(root, 'echt', 'unter', 'schleife'));
+    const folders = await new NodeFs(root).listFolders();
+    for (const f of ['echt', 'echt/unter', 'alias', 'alias/unter']) assert.ok(folders.includes(f), f);
+    assert.ok(folders.every((f) => f.split('/').length <= 10), 'never deeper than the scan');
+  });
+});
+
+describe('Purging a trash entry with a sidecar', () => {
+  it('keeps the sidecar when deleting its entry fails, so the note still goes back into its folder', async () => {
+    const fs = new MemoryFs(true);
+    const fileName = `${'n'.repeat(227)}.md`;
+    fs.putExternal(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+    const store = new NoteStore(fs);
+    await store.scan();
+    const trashName = await store.trash(ID_A, new Date(Date.UTC(2026, 0, 1)));
+    const sidecar = await trashSidecarName(trashName);
+    assert.equal((await fs.listTrash())[0], sidecar, 'the sidecar is listed before its entry');
+    const deleteFromTrash = fs.deleteFromTrash.bind(fs);
+    fs.deleteFromTrash = async (name) => {
+      if (name === trashName) throw new Error('disk error');
+      return deleteFromTrash(name);
+    };
+    await assert.rejects(store.purgeTrash(1000, new Date(Date.UTC(2026, 6, 1))), /disk error/);
+    assert.deepEqual((await fs.listTrash()).sort(), [sidecar, trashName].sort());
+    fs.deleteFromTrash = deleteFromTrash;
+    assert.equal((await store.restore(trashName)).fileName, `projekte/${fileName}`);
+  });
+
+  it('keeps the sidecar of an entry that is not old enough yet', async () => {
+    const fs = new MemoryFs(true);
+    fs.putExternal(`projekte/${'n'.repeat(227)}.md`, noteText(ID_A, 'Lang'));
+    const store = new NoteStore(fs);
+    await store.scan();
+    const trashName = await store.trash(ID_A, new Date(Date.UTC(2026, 5, 30)));
+    assert.equal(await store.purgeTrash(30 * 86_400_000, new Date(Date.UTC(2026, 6, 1))), 0);
+    assert.equal((await fs.listTrash()).length, 2);
+    assert.ok(trashName);
   });
 });
