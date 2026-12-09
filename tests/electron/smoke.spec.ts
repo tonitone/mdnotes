@@ -365,6 +365,39 @@ test('creates notes in a nested folder, refuses bad folders and restores from th
   expect((await readdir(path.join(workspace, 'projekte'))).includes('2026')).toBe(false);
 });
 
+test('moves a note into another folder and back; it stays open, keeps its image and is not reported as deleted', async () => {
+  const hallo = listItems().filter({ hasText: 'Hallo' });
+  await hallo.click();
+  const img = page.locator('img.cm-md-image');
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+  const before = (await readdir(workspace)).find((f) => f.startsWith('hallo'))!;
+  const text = await readFile(path.join(workspace, before), 'utf8');
+
+  const choose = async (folder: string) => {
+    await page.locator('#editorMoreButton').click();
+    await page.locator('#moveMenuItem').click();
+    // Clicks the top row of the folder, right of the expand arrow: an expanded item's box holds its children too.
+    await page.locator(`ui5-dialog ui5-tree-item[data-folder="${folder}"]`).click({ position: { x: 150, y: 12 } });
+    await expect(page.locator('ui5-dialog')).toHaveCount(0);
+  };
+
+  await choose('projekte');
+  await expect(hallo).toHaveAttribute('tooltip', `projekte/${before}`);
+  await expect.poll(async () => (await readdir(path.join(workspace, 'projekte'))).includes(before)).toBe(true);
+  expect((await readdir(workspace)).includes(before)).toBe(false);
+  // The file is the same, byte for byte: ID, labels and the relative image path are untouched.
+  expect(await readFile(path.join(workspace, 'projekte', before), 'utf8')).toBe(text);
+  // The watcher sees the new file and the missing one: the note must neither close nor count as deleted.
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.cm-content')).toContainText('Aufgabe');
+  await expect(hallo).toHaveCount(1);
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+
+  await choose('');
+  await expect(hallo).toHaveAttribute('tooltip', before);
+  expect(await readFile(path.join(workspace, before), 'utf8')).toBe(text);
+});
+
 test('reports no Content Security Policy violations', async () => {
   // Open the appearance menu as well, so its styles are applied once.
   await page.locator('#themeItem').click();

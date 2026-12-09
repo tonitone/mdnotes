@@ -317,6 +317,24 @@ for (const theme of ['light', 'hcb'] as const) {
 }
 
 for (const theme of ['light', 'dark', 'hcb', 'hcw'] as const) {
+  test(`move dialog: theme ${theme}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('mdnotes.theme', value), theme);
+    await openApp(page);
+    // Folders to choose from: the dialog lists the folders that hold notes.
+    await page.evaluate(() =>
+      (window as unknown as { __mdnotesExternalFile: (path: string, text: string) => Promise<void> }).__mdnotesExternalFile('projekte/2026/plan.md', '# Plan'),
+    );
+    await openNote(page, 'Willkommen');
+    await page.locator('#editorMoreButton').click();
+    await page.locator('#editorMoreMenu ui5-menu-item[data-action="move"]').click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).locator('ui5-tree-item[data-folder="projekte/2026"]')).toBeVisible();
+    await expectNoSeriousViolations(page, `move dialog, ${theme}`);
+    await closeDialog(page);
+  });
+}
+
+for (const theme of ['light', 'dark', 'hcb', 'hcw'] as const) {
   test(`note links: suggestions and "Linked from": theme ${theme}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('mdnotes.theme', value), theme);
     await openApp(page);
