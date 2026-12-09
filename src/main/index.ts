@@ -268,6 +268,12 @@ function requireFolder(folder: unknown): string {
   return folder;
 }
 
+/** The target folder of a move: unlike `requireFolder`, it must be given. */
+function requireMoveFolder(folder: unknown): string {
+  if (typeof folder !== 'string') throw new Error('Invalid folder.');
+  return requireFolder(folder);
+}
+
 function requireTrashName(name: unknown): string {
   if (typeof name !== 'string' || name.length > 255 || !TRASH_NAME_PATTERN.test(name)) throw new Error('Invalid trash entry.');
   return name;
@@ -365,6 +371,7 @@ function registerIpc(): void {
   handle('notes:read', (id) => requireWorkspace().store.read(requireId(id)));
   handle('notes:create', (folder) => requireWorkspace().store.create(new Date(), requireFolder(folder)));
   handle('notes:duplicate', (id) => requireWorkspace().store.duplicate(requireId(id)));
+  handle('notes:move', (id, folder) => requireWorkspace().store.move(requireId(id), requireMoveFolder(folder)));
   handle('notes:save', (id, body) => requireWorkspace().store.save(requireId(id), requireText(body)));
   handle('notes:finalize', (id) => requireWorkspace().store.finalize(requireId(id)));
   handle('notes:setLabels', (id, labels) => requireWorkspace().store.setLabels(requireId(id), requireLabels(labels)));

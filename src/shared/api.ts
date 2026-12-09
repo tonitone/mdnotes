@@ -139,6 +139,12 @@ export interface NotesApi {
   createNote(folder?: string): Promise<NoteDoc>;
   /** Copies a note (body, labels) into a new, unpinned note and returns it. */
   duplicateNote(id: string): Promise<NoteDoc>;
+  /**
+   * Moves a note into another existing folder (`''` = root) and returns it with its new `fileName`.
+   * The file name stays; a taken name gets a counter, nothing is overwritten. Rejects for a folder
+   * that does not exist (folders are never created) and for a note in a linked folder.
+   */
+  moveNote(id: string, folder: string): Promise<NoteSummary>;
   /** Saves the content without renaming the file. */
   saveNote(id: string, body: string): Promise<SaveResult>;
   /** Renames the file after the current title, if needed. */

@@ -166,8 +166,10 @@ export class NoteStore {
       const byFile = new Map<string, string>();
       for (const [id, e] of this.entries) byFile.set(e.fileName, id);
       const seen = new Set<string>();
+      const listed = (await this.fs.list()).filter(isNotePath);
+      const present = new Set(listed);
 
-      for (const fileName of (await this.fs.list()).filter(isNotePath)) {
+      for (const fileName of listed) {
         const text = await this.fs.read(fileName);
         const knownId = byFile.get(fileName);
         if (knownId) {
@@ -187,6 +189,19 @@ export class NoteStore {
             event.added.push(id);
           }
         } else {
+          // A known note whose old file is gone: it was moved or renamed outside the app, so it
+          // stays the same note (same ID) instead of being reported as removed plus added.
+          const movedId = parseNote(text).meta.id;
+          const previous = movedId ? this.entries.get(movedId) : undefined;
+          if (movedId && previous && !present.has(previous.fileName) && !seen.has(movedId)) {
+            if (previous.text !== text) await this.versions.snapshot(movedId, previous.body);
+            this.entries.delete(movedId);
+            const { id, entry } = await this.load(fileName, text, movedId);
+            this.entries.set(id, entry);
+            seen.add(id);
+            event.changed.push(id);
+            continue;
+          }
           const { id, entry } = await this.load(fileName, text);
           this.entries.set(id, entry);
           seen.add(id);
@@ -381,6 +396,30 @@ export class NoteStore {
       // which is the right moment for a version.
       await this.versions.snapshot(id, e.body);
       return this.result(id, e);
+    });
+  }
+
+  /**
+   * Moves a note into another existing folder (`''` = root). The file name stays,
+   * so only the folder changes; ID, labels, pin, body and versions are untouched.
+   * Like the title rename it never overwrites: a taken name gets a counter.
+   * A note in a linked folder is refused, because moving it would move the
+   * real file out of that folder. A link moves as a link (see `NodeFs`).
+   * Moving to the folder the note is in already changes nothing.
+   */
+  move(id: string, folder: string): Promise<NoteSummary> {
+    return this.serial(async () => {
+      if (typeof folder !== 'string' || !isNoteFolder(folder)) throw new Error('Invalid folder.');
+      const e = this.entry(id);
+      if (folder === folderOf(e.fileName)) return this.summary(id, e);
+      if (folder && !(await this.fs.folderExists(folder))) throw new Error('Folder does not exist.');
+      if ((await this.fs.linkKind(e.fileName)) === 'linkedFolder') throw new Error('A note in a linked folder cannot be moved.');
+      if (e.idPending) await this.write(id, e);
+      const target = await this.uniqueName(joinPath(folder, baseName(e.fileName)));
+      await this.fs.rename(e.fileName, target);
+      e.fileName = target;
+      e.modified = await this.fs.mtime(target);
+      return this.summary(id, e);
     });
   }
 

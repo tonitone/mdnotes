@@ -26,6 +26,7 @@ const api: NotesApi = {
   readNote: (id) => ipcRenderer.invoke('notes:read', id),
   createNote: (folder) => ipcRenderer.invoke('notes:create', folder ?? ''),
   duplicateNote: (id) => ipcRenderer.invoke('notes:duplicate', id),
+  moveNote: (id, folder) => ipcRenderer.invoke('notes:move', id, folder),
   saveNote: (id, body) => ipcRenderer.invoke('notes:save', id, body),
   finalizeNote: (id) => ipcRenderer.invoke('notes:finalize', id),
   setLabels: (id, labels) => ipcRenderer.invoke('notes:setLabels', id, labels),
