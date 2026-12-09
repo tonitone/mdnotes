@@ -385,8 +385,10 @@ test('moves a note into another folder and back; it stays open, keeps its image 
   await expect(hallo).toHaveAttribute('tooltip', `projekte/${before}`);
   await expect.poll(async () => (await readdir(path.join(workspace, 'projekte'))).includes(before)).toBe(true);
   expect((await readdir(workspace)).includes(before)).toBe(false);
-  // The file is the same, byte for byte: ID, labels and the relative image path are untouched.
-  expect(await readFile(path.join(workspace, 'projekte', before), 'utf8')).toBe(text);
+  // The note had no ID yet, so the move writes it (like any save). The body and its relative image path are untouched.
+  const moved = await readFile(path.join(workspace, 'projekte', before), 'utf8');
+  expect(moved).toMatch(/^---\nid: [0-9A-Z]{26}\n/);
+  expect(moved.endsWith(text)).toBe(true);
   // The watcher sees the new file and the missing one: the note must neither close nor count as deleted.
   await page.waitForTimeout(1200);
   await expect(page.locator('.cm-content')).toContainText('Aufgabe');
@@ -395,7 +397,7 @@ test('moves a note into another folder and back; it stays open, keeps its image 
 
   await choose('');
   await expect(hallo).toHaveAttribute('tooltip', before);
-  expect(await readFile(path.join(workspace, before), 'utf8')).toBe(text);
+  expect(await readFile(path.join(workspace, before), 'utf8')).toBe(moved);
 });
 
 test('reports no Content Security Policy violations', async () => {

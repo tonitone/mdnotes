@@ -99,6 +99,18 @@ for (const backend of backends) {
       assert.deepEqual((await store.scan()).map((n) => n.fileName), [moved.fileName]);
     });
 
+    it('writes the ID of a note that has none yet, into the new file only', async () => {
+      await b.put('plain.md', '# Ohne ID\n\n![Bild](' + IMAGE + ')');
+      await b.mkdir('ziel');
+      const [summary] = await store.scan();
+      const moved = await store.move(summary.id, 'ziel');
+      assert.equal(moved.fileName, 'ziel/plain.md');
+      assert.equal(await b.fs.exists('plain.md'), false);
+      const parsed = parseNote(await b.fs.read('ziel/plain.md'));
+      assert.equal(parsed.meta.id, summary.id);
+      assert.equal(parsed.body.trimEnd(), '# Ohne ID\n\n![Bild](' + IMAGE + ')');
+    });
+
     it('keeps saving and renaming in the new folder', async () => {
       await b.put('a.md', noteText(ID_A, 'A'));
       await b.mkdir('ziel');
