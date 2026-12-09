@@ -1238,9 +1238,9 @@ export class App {
       this.els.searchInput.value = '';
       this.query = '';
       this.searchHits = null;
-      // The folder view stays, so the new note is listed where it was created; every other view
+      // A view of a subfolder stays, so the new note is listed where it was created. Every other view
       // (or a vanished folder) switches to all notes, which lists the root. The counts change in any case.
-      if (this.view.kind !== 'folder' || folderGone) this.view = { kind: 'all' };
+      if (!folder || folderGone) this.view = { kind: 'all' };
       this.renderLibrary();
       this.closeEditor();
       this.currentId = doc.id;
