@@ -140,9 +140,46 @@ test('creating and trashing notes update the counts; an emptied folder falls bac
   await expect(page.locator('#notesTitle')).toHaveText('Notizen');
 });
 
-async function removeOutsideFolder(page: Page, path: string) {
-  await page.evaluate((p) => (window as unknown as { __mdnotesRemoveFolder: (folder: string) => Promise<void> }).__mdnotesRemoveFolder(p), path);
+async function removeOutsideFolder(page: Page, path: string, refresh = true) {
+  await page.evaluate(
+    ([p, r]) =>
+      (window as unknown as { __mdnotesRemoveFolder: (folder: string, options: { refresh: boolean }) => Promise<void> }).__mdnotesRemoveFolder(
+        p as string,
+        { refresh: r as boolean },
+      ),
+    [path, refresh],
+  );
 }
+
+test('a new note goes into the root with a notice when its folder was deleted unnoticed', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'archiv');
+  // The app is not told, so it still shows the folder when "New note" is clicked.
+  await removeOutsideFolder(page, 'archiv', false);
+  await expect(folder(page, 'archiv')).toHaveCount(1);
+  await page.locator('#newNoteButton').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Der Ordner „archiv“ existiert nicht mehr');
+  await expect(page.locator('#allNotesItem')).toHaveJSProperty('navigated', true);
+  await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^neue-notiz--[0-9a-z]{6}\.md$/);
+});
+
+test('trashing a note from a folder whose name is too long for the trash says it will restore into the root', async ({ page }) => {
+  const long = '日'.repeat(25);
+  await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
+  await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('zu lang für den Papierkorb');
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', 'lang.md');
+});
+
+test('trashing a note from a short folder shows no notice', async ({ page }) => {
+  await addNestedNotes(page);
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(page.locator('#undoRegion ui5-button')).toBeVisible();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+});
 
 test('a new note in a folder view is created in that folder and the view stays', async ({ page }) => {
   await addNestedNotes(page);

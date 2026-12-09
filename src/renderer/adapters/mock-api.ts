@@ -82,8 +82,11 @@ declare global {
     __mdnotesExternalEdit?: (id: string, body: string) => Promise<void>;
     /** `link` simulates a symbolic link or a file in a linked folder. */
     __mdnotesExternalFile?: (path: string, text: string, link?: LinkKind) => Promise<void>;
-    /** e2e tests: delete a folder with its notes as if another program did it. */
-    __mdnotesRemoveFolder?: (folder: string) => Promise<void>;
+    /**
+     * e2e tests: delete a folder with its notes as if another program did it. With `refresh: false` the app
+     * is not told, so it still shows the folder (the window in which "New note" meets a missing folder).
+     */
+    __mdnotesRemoveFolder?: (folder: string, options?: { refresh?: boolean }) => Promise<void>;
     /** e2e tests: attachments opened or shown in the folder, as `open:assets/…` or `reveal:assets/…`. */
     __mdnotesAttachmentActions?: string[];
     /** e2e tests: delay in ms before an image or attachment is stored, to test notes switched meanwhile. */
@@ -201,8 +204,9 @@ export async function createMockApi(): Promise<NotesApi> {
   };
 
   // Tests only: a folder that is deleted outside the app.
-  window.__mdnotesRemoveFolder = async (folder) => {
+  window.__mdnotesRemoveFolder = async (folder, options) => {
     fs.removeExternalFolder(folder);
+    if (options?.refresh === false) return;
     const event = await store.refresh();
     changeListeners.forEach((listener) => listener(event));
   };

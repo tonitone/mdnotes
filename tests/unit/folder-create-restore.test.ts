@@ -154,6 +154,19 @@ for (const backend of backends) {
       assert.equal(store.summaries().length, 1);
     });
 
+    it('does not create a missing folder when writing, and fails with ENOENT', async () => {
+      await b.put('a.md', noteText(ID_A, 'A'));
+      await b.fs.moveToTrash('a.md', '1700000000000--a.md');
+      await b.put('b.md', '# B');
+      await assert.rejects(b.fs.create('nirgends/x.md', 'x'), { code: 'ENOENT' });
+      await assert.rejects(b.fs.writeAtomic('nirgends/x.md', 'x'), { code: 'ENOENT' });
+      await assert.rejects(b.fs.rename('b.md', 'nirgends/b.md'), { code: 'ENOENT' });
+      await assert.rejects(b.fs.restoreFromTrash('1700000000000--a.md', 'nirgends/a.md'), { code: 'ENOENT' });
+      assert.equal(await b.fs.folderExists('nirgends'), false);
+      assert.deepEqual(await b.listAll(), ['b.md']);
+      assert.deepEqual(await b.fs.listTrash(), ['1700000000000--a.md']);
+    });
+
     it('allows a folder named assets below the root', async () => {
       await b.put('projekte/assets/bild-notiz.md', '# Bild');
       await store.scan();
