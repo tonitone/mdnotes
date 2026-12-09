@@ -36,8 +36,9 @@ export interface FsPort {
    */
   folderExists(folder: string): Promise<boolean>;
   /**
-   * Relative paths of all existing folders in the scanned part of the workspace
-   * (the same ones `list()` walks), empty folders included, without the root.
+   * Relative paths of all existing real folders in the scanned part of the
+   * workspace, empty folders included, without the root. Links to folders are
+   * not followed (used to find a trash entry's folder by its hash).
    */
   listFolders(): Promise<string[]>;
   /** Creates a new file and fails if it exists (error code EEXIST). */
