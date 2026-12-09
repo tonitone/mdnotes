@@ -163,13 +163,33 @@ test('a new note goes into the root with a notice when its folder was deleted un
   await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^neue-notiz--[0-9a-z]{6}\.md$/);
 });
 
-test('trashing a note from a folder whose name is too long for the trash says it will restore into the root', async ({ page }) => {
+test('a note from a folder with a name too long for the trash entry is restored into that folder', async ({ page }) => {
   const long = '日'.repeat(25);
   await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
   await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
   await page.locator('#deleteButton').click();
-  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('zu lang für den Papierkorb');
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
   await page.locator('#undoRegion ui5-button').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+  await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', `${long}/lang.md`);
+
+  // From the trash view as well.
+  await page.locator('#deleteButton').click();
+  await page.locator('#trashItem').click();
+  await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
+  await page.locator('#restoreButton').click();
+  await page.locator('#allNotesItem').click();
+  await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', `${long}/lang.md`);
+});
+
+test('a note from a long folder that is gone is restored into the root with a notice', async ({ page }) => {
+  const long = '日'.repeat(25);
+  await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
+  await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await removeOutsideFolder(page, long);
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Der ursprüngliche Ordner der Notiz existiert nicht mehr');
   await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', 'lang.md');
 });
 
