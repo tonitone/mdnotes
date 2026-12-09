@@ -587,7 +587,8 @@ describe('Trash folders with links (NodeFs)', { skip: process.platform === 'win3
     await symlink(path.join(root, LONG), path.join(root, 'aaa'));
     await symlink(path.join(root, LONG), path.join(root, 'zzz'));
     const folders = await fs.listFolders();
-    for (const f of [LONG, 'aaa', 'zzz']) assert.ok(folders.includes(f), f);
+    assert.ok(folders.includes(LONG));
+    assert.ok(!folders.includes('aaa') && !folders.includes('zzz'), 'links are not listed');
     const fresh = new NoteStore(fs);
     await fresh.scan();
     const restored = await fresh.restore(trashName);
@@ -595,13 +596,32 @@ describe('Trash folders with links (NodeFs)', { skip: process.platform === 'win3
     assert.equal(restored.folderFallback, undefined);
   });
 
-  it('lists subfolders under every path to a linked folder, bounded for link loops', async () => {
+  it('finds a hashed folder below a link that the note scan reaches first at the depth limit', async () => {
+    await mkdir(path.join(root, LONG, 'child'), { recursive: true });
+    await writeFile(path.join(root, LONG, 'child', 'plan.md'), noteText(ID_A, 'Plan'));
+    const fs = new NodeFs(root);
+    const store = new NoteStore(fs);
+    await store.scan();
+    const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
+    assert.ok(parseTrashName(trashName)?.folderHash);
+    // A link at depth 10 to the parent folder: through it the scan reaches LONG with no depth left for "child".
+    const deep = Array.from({ length: 9 }, (_, i) => `d${i}`);
+    await mkdir(path.join(root, ...deep), { recursive: true });
+    await symlink(path.join(root, LONG), path.join(root, ...deep, 'a-link'));
+    await symlink(path.join(root, LONG), path.join(root, '0-link'));
+    assert.ok((await fs.listFolders()).includes(`${LONG}/child`));
+    const fresh = new NoteStore(fs);
+    await fresh.scan();
+    const restored = await fresh.restore(trashName);
+    assert.equal(restored.fileName, `${LONG}/child/plan.md`);
+    assert.equal(restored.folderFallback, undefined);
+  });
+
+  it('lists real folders only and never follows links, so loops cannot grow the list', async () => {
     await mkdir(path.join(root, 'echt', 'unter'), { recursive: true });
     await symlink(path.join(root, 'echt'), path.join(root, 'alias'));
     await symlink(path.join(root, 'echt'), path.join(root, 'echt', 'unter', 'schleife'));
-    const folders = await new NodeFs(root).listFolders();
-    for (const f of ['echt', 'echt/unter', 'alias', 'alias/unter']) assert.ok(folders.includes(f), f);
-    assert.ok(folders.every((f) => f.split('/').length <= 10), 'never deeper than the scan');
+    assert.deepEqual((await new NodeFs(root).listFolders()).sort(), ['echt', 'echt/unter']);
   });
 });
 
