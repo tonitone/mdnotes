@@ -105,10 +105,13 @@ export function parseTrashSidecarName(name: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** The folder stored in a sidecar file, or `''` if its text is not a valid note folder. */
+/**
+ * The folder stored in a sidecar file, or `''` if its text is not a valid note
+ * folder. The text is taken exactly as written: folder names may begin or end
+ * with spaces, so trimming could name a different folder.
+ */
 export function parseTrashSidecar(text: string): string {
-  const folder = text.trim();
-  return folder && isNoteFolder(folder) ? folder : '';
+  return text && isNoteFolder(text) ? text : '';
 }
 
 function byteLength(text: string): number {
