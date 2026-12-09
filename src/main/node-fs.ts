@@ -43,6 +43,8 @@ export class NodeFs implements FsPort {
   scannedDirs: string[] = [];
   /** Relative paths of the folders the last `list()` scanned, without the root. */
   private scannedFolders: string[] = [];
+  /** Every path that reaches a scanned folder, links included (see `listFolders()`). */
+  private folderPaths: string[] = [];
 
   constructor(readonly root: string) {}
 
@@ -93,6 +95,9 @@ export class NodeFs implements FsPort {
     const visited = new Set<string>();
     const dirs: string[] = [];
     const folders: string[] = [];
+    // Real path -> the path the folder was scanned under; other paths to it are aliases.
+    const scannedAs = new Map<string, string>();
+    const aliases: Array<{ alias: string; of: string }> = [];
     const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
       let real: string;
       try {
@@ -101,8 +106,13 @@ export class NodeFs implements FsPort {
         if (depth === 0) throw err;
         return;
       }
-      if (visited.has(real)) return;
+      if (visited.has(real)) {
+        const of = scannedAs.get(real);
+        if (rel && of) aliases.push({ alias: rel, of });
+        return;
+      }
       visited.add(real);
+      scannedAs.set(real, rel);
       dirs.push(dir);
       if (rel) folders.push(rel);
       let entries: import('node:fs').Dirent[];
@@ -137,12 +147,19 @@ export class NodeFs implements FsPort {
     await walk(this.root, '', 0);
     this.scannedDirs = dirs;
     this.scannedFolders = folders;
+    this.folderPaths = expandAliases(folders, aliases);
     return result;
   }
 
+  /**
+   * All folder paths, including the ones that reach an already scanned folder
+   * through another way (a link, or the real folder found after a link to it).
+   * Notes are scanned only once, but a trash entry remembers the path its note
+   * had, and that path must be found again whichever way the scan went.
+   */
   async listFolders(): Promise<string[]> {
     await this.list();
-    return [...this.scannedFolders];
+    return [...this.folderPaths];
   }
 
   async read(name: string): Promise<string> {
@@ -334,4 +351,31 @@ export class NodeFs implements FsPort {
   async deleteAllHistory(id: string): Promise<void> {
     await fsp.rm(this.historyDir(id), { recursive: true, force: true });
   }
+}
+
+/**
+ * Adds, for every alias of a scanned folder, the alias itself and the same
+ * subfolders under it. Bounded by the folder depth limit and a total cap, so
+ * link loops and many links cannot make the list grow without end.
+ */
+function expandAliases(folders: readonly string[], aliases: ReadonlyArray<{ alias: string; of: string }>): string[] {
+  const all = new Set(folders);
+  const cap = Math.max(10_000, folders.length * 4);
+  let added = true;
+  for (let round = 0; added && round < MAX_FOLDER_DEPTH; round++) {
+    added = false;
+    for (const { alias, of } of aliases) {
+      for (const folder of [...all]) {
+        if (all.size >= cap) return [...all];
+        let path: string | null = null;
+        if (folder === of) path = alias;
+        else if (of === '' || folder.startsWith(`${of}/`)) path = `${alias}/${folder.slice(of ? of.length + 1 : 0)}`;
+        if (path !== null && !all.has(path) && path.split('/').length <= MAX_FOLDER_DEPTH) {
+          all.add(path);
+          added = true;
+        }
+      }
+    }
+  }
+  return [...all];
 }
