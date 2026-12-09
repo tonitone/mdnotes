@@ -1,4 +1,4 @@
-import type { NoteDoc, NoteSummary, NotesChangedEvent, SaveResult, SearchHit, TrashEntry } from './api';
+import type { NoteDoc, NoteSummary, NotesChangedEvent, RestoredNote, SaveResult, SearchHit, TrashEntry } from './api';
 import { FileExistsError, type FsPort, type LinkKind } from './fs-port';
 import { VersionStore, type VersionInfo } from './history';
 import {
@@ -13,7 +13,15 @@ import {
   untitled,
   type NoteMeta,
 } from './note';
-import { baseName, folderOf, isNotePath, joinPath } from './workspace-path';
+import {
+  folderForHash,
+  parseTrashName,
+  parseTrashSidecar,
+  parseTrashSidecarName,
+  trashNameFor,
+  trashSidecarName,
+} from './trash-name';
+import { baseName, folderOf, isNotePath, isNoteFolder, joinPath } from './workspace-path';
 
 interface Entry {
   fileName: string;
@@ -82,11 +90,6 @@ function makeSnippet(body: string, term: string): string {
   const start = Math.max(0, at - 40);
   const end = Math.min(plain.length, at + term.length + 80);
   return `${start > 0 ? '…' : ''}${plain.slice(start, end).trim()}${end < plain.length ? '…' : ''}`;
-}
-
-function parseTrashName(trashName: string): { trashedAt: number; fileName: string } | null {
-  const m = /^(\d{10,})--(.+\.md)$/i.exec(trashName);
-  return m ? { trashedAt: Number(m[1]), fileName: m[2] } : null;
 }
 
 /**
@@ -303,12 +306,20 @@ export class NoteStore {
     throw new Error('Could not find a free file name.');
   }
 
-  create(now: Date = new Date()): Promise<NoteDoc> {
+  /**
+   * Creates an empty note. `folder` is workspace-relative (`''` = root). A
+   * malformed folder is refused; a well-formed folder that does not exist
+   * (e.g. deleted outside the app) puts the note into the root instead, so
+   * the caller can tell from `fileName`. Folders are never created here.
+   */
+  create(now: Date = new Date(), folder = ''): Promise<NoteDoc> {
     return this.serial(async () => {
+      if (!isNoteFolder(folder)) throw new Error('Invalid folder.');
+      if (folder && !(await this.fs.folderExists(folder))) folder = '';
       const id = newId(now.getTime());
       const meta: NoteMeta = { id, labels: [], created: now.toISOString() };
       const text = serializeNote(meta, '');
-      const fileName = await this.createFile(fileNameFor(untitled(), id), text);
+      const fileName = await this.createFile(joinPath(folder, fileNameFor(untitled(), id)), text);
       this.entries.set(id, {
         fileName,
         meta,
@@ -544,9 +555,26 @@ export class NoteStore {
       const e = this.entry(id);
       const kind = await this.fs.linkKind(e.fileName);
       if (kind !== confirmed) throw new LinkNotConfirmedError(e.fileName, kind);
-      // The trash is flat: the folder is not kept, restore puts the note into the root.
-      const trashName = `${now.getTime()}--${baseName(e.fileName)}`;
-      await this.fs.moveToTrash(e.fileName, trashName);
+      // The folder is part of the trash name, so restore can put the note back. A real file from
+      // a linked folder leaves that folder, so it is not remembered (it restores as a plain file in the root).
+      const folder = kind === 'linkedFolder' ? '' : folderOf(e.fileName);
+      // `linkKind()` reports `link` before it looks at the folders, so a note link may lie below a
+      // linked folder: its long folder goes into a sidecar, never a hash (found among real folders only).
+      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder, kind !== 'link');
+      if (!parseTrashName(trashName)?.folderInSidecar) {
+        await this.fs.moveToTrash(e.fileName, trashName);
+      } else {
+        // The file name left no room for the folder: it goes into a sidecar, written first, so an
+        // entry never exists without it. A sidecar left behind by a failed move is removed again.
+        const sidecar = await trashSidecarName(trashName);
+        await this.fs.createInTrash(sidecar, folder);
+        try {
+          await this.fs.moveToTrash(e.fileName, trashName);
+        } catch (err) {
+          await this.fs.deleteFromTrash(sidecar).catch(() => {});
+          throw err;
+        }
+      }
       this.entries.delete(id);
       return trashName;
     });
@@ -575,16 +603,37 @@ export class NoteStore {
     return this.serial(async () => parseNote(await this.fs.readTrash(trashName)).body);
   }
 
-  restore(trashName: string): Promise<NoteSummary> {
+  /**
+   * Puts a note back into the folder it was trashed from. If that folder is
+   * gone it goes into the root; the folder is never recreated and an existing
+   * file is never replaced (a counter is appended instead).
+   */
+  restore(trashName: string): Promise<RestoredNote> {
     return this.serial(async () => {
       const info = parseTrashName(trashName);
       if (!info) throw new Error(`Not a trash entry: ${trashName}`);
-      const target = await this.uniqueName(info.fileName);
+      let folder = info.folder;
+      let fallback: RestoredNote['folderFallback'];
+      const sidecar = info.folderInSidecar ? await trashSidecarName(trashName) : '';
+      if (info.folderHash) {
+        // A folder that was too long for the name is found again by its hash among the folders that exist now.
+        folder = await folderForHash(info.folderHash, await this.fs.listFolders());
+        if (!folder) fallback = { reason: 'gone', folder: '' };
+      } else if (sidecar) {
+        folder = parseTrashSidecar(await this.fs.readTrash(sidecar).catch(() => ''));
+        if (!folder) fallback = { reason: 'unknown', folder: '' };
+      }
+      if (folder && !(await this.fs.folderExists(folder))) {
+        fallback = { reason: 'gone', folder };
+        folder = '';
+      }
+      const target = await this.uniqueName(joinPath(folder, info.fileName));
       await this.fs.restoreFromTrash(trashName, target);
+      if (sidecar) await this.fs.deleteFromTrash(sidecar).catch(() => {});
       const { id, entry } = await this.load(target, await this.fs.read(target));
       if (entry.idPending) await this.write(id, entry);
       this.entries.set(id, entry);
-      return this.summary(id, entry);
+      return { ...this.summary(id, entry), ...(fallback ? { folderFallback: fallback } : {}) };
     });
   }
 
@@ -596,6 +645,7 @@ export class NoteStore {
   private async deleteTrashEntry(trashName: string): Promise<void> {
     const { meta } = parseNote(await this.fs.readTrash(trashName));
     await this.fs.deleteFromTrash(trashName);
+    if (parseTrashName(trashName)?.folderInSidecar) await this.fs.deleteFromTrash(await trashSidecarName(trashName)).catch(() => {});
     // Only drop the history if no live note uses the same ID (e.g. a restored copy).
     if (meta.id && isNoteId(meta.id) && !this.entries.has(meta.id)) await this.versions.deleteAll(meta.id);
   }
@@ -609,6 +659,20 @@ export class NoteStore {
         if (info && now.getTime() - info.trashedAt > maxAgeMs) {
           await this.deleteTrashEntry(trashName);
           count++;
+        }
+      }
+      // Sidecars only after their entries: a sidecar whose entry is still there (its deletion
+      // failed, or it is young) stays, so that note can still go back into its folder.
+      // Orphaned sidecars (entry removed by hand) are dropped with the same age rule, not counted.
+      const keep = new Set<string>();
+      const names = await this.fs.listTrash();
+      for (const name of names) {
+        if (parseTrashName(name)?.folderInSidecar) keep.add(await trashSidecarName(name));
+      }
+      for (const name of names) {
+        const sidecarTime = parseTrashSidecarName(name);
+        if (sidecarTime !== null && !keep.has(name) && now.getTime() - sidecarTime > maxAgeMs) {
+          await this.fs.deleteFromTrash(name).catch(() => {});
         }
       }
       return count;

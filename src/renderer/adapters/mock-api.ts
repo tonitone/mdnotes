@@ -82,6 +82,11 @@ declare global {
     __mdnotesExternalEdit?: (id: string, body: string) => Promise<void>;
     /** `link` simulates a symbolic link or a file in a linked folder. */
     __mdnotesExternalFile?: (path: string, text: string, link?: LinkKind) => Promise<void>;
+    /**
+     * e2e tests: delete a folder with its notes as if another program did it. With `refresh: false` the app
+     * is not told, so it still shows the folder (the window in which "New note" meets a missing folder).
+     */
+    __mdnotesRemoveFolder?: (folder: string, options?: { refresh?: boolean }) => Promise<void>;
     /** e2e tests: attachments opened or shown in the folder, as `open:assets/…` or `reveal:assets/…`. */
     __mdnotesAttachmentActions?: string[];
     /** e2e tests: delay in ms before an image or attachment is stored, to test notes switched meanwhile. */
@@ -198,6 +203,14 @@ export async function createMockApi(): Promise<NotesApi> {
     changeListeners.forEach((listener) => listener(event));
   };
 
+  // Tests only: a folder that is deleted outside the app.
+  window.__mdnotesRemoveFolder = async (folder, options) => {
+    fs.removeExternalFolder(folder);
+    if (options?.refresh === false) return;
+    const event = await store.refresh();
+    changeListeners.forEach((listener) => listener(event));
+  };
+
   const importTexts = async (files: Array<{ name: string; text: string }>): Promise<ImportReport> => {
     const report: ImportReport = { imported: 0, skipped: 0, warnings: [] };
     for (const { name, text } of files) {
@@ -213,7 +226,7 @@ export async function createMockApi(): Promise<NotesApi> {
     chooseWorkspace: async () => workspaceName,
     listNotes: async () => store.summaries(),
     readNote: async (id) => store.read(id),
-    createNote: () => store.create(),
+    createNote: (folder) => store.create(new Date(), folder ?? ''),
     duplicateNote: (id) => store.duplicate(id),
     saveNote: (id, body) => store.save(id, body),
     finalizeNote: (id) => store.finalize(id),

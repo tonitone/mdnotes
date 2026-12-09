@@ -28,6 +28,15 @@ export function isScannedPath(rel: string): boolean {
   return dirs.length <= MAX_FOLDER_DEPTH && dirs.every((dir, depth) => !isSkippedDir(dir, depth));
 }
 
+/**
+ * True for a folder that notes can be created in: the root (`''`) or a
+ * well-formed relative path whose folders are all scanned (so the new note
+ * would show up in the list). Says nothing about whether the folder exists.
+ */
+export function isNoteFolder(folder: string): boolean {
+  return folder === '' || (isValidRelativePath(folder) && isScannedPath(`${folder}/x.md`));
+}
+
 /** True for a Markdown note: `.md`, not hidden (temp files), not inside a skipped folder. */
 export function isNotePath(rel: string): boolean {
   const name = baseName(rel);

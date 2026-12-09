@@ -21,7 +21,8 @@ import { VERSION_NAME_RE } from '../shared/history';
 import { isLanguageChoice, resolveLocale, setLocale, t, type LanguageChoice } from '../shared/i18n';
 import { isNoteId } from '../shared/note';
 import { DEFAULT_NOTE_SORT, isNoteSort, type NoteSort } from '../shared/note-list';
-import { isValidRelativePath } from '../shared/workspace-path';
+import { TRASH_NAME_PATTERN } from '../shared/trash-name';
+import { isNoteFolder, isValidRelativePath } from '../shared/workspace-path';
 import {
   assertBackupFolder,
   backupNotes,
@@ -260,8 +261,15 @@ function requireLinkKind(kind: unknown): LinkKind {
   return kind as LinkKind;
 }
 
+/** A folder to create a note in: `''` (root) or a relative path inside the scanned part of the workspace. */
+function requireFolder(folder: unknown): string {
+  if (folder === undefined) return '';
+  if (typeof folder !== 'string' || folder.length > 1024 || !isNoteFolder(folder)) throw new Error('Invalid folder.');
+  return folder;
+}
+
 function requireTrashName(name: unknown): string {
-  if (typeof name !== 'string' || !/^\d{10,}--[^/\\]+\.md$/i.test(name)) throw new Error('Invalid trash entry.');
+  if (typeof name !== 'string' || name.length > 255 || !TRASH_NAME_PATTERN.test(name)) throw new Error('Invalid trash entry.');
   return name;
 }
 
@@ -355,7 +363,7 @@ function registerIpc(): void {
 
   handle('notes:list', () => requireWorkspace().store.summaries());
   handle('notes:read', (id) => requireWorkspace().store.read(requireId(id)));
-  handle('notes:create', () => requireWorkspace().store.create());
+  handle('notes:create', (folder) => requireWorkspace().store.create(new Date(), requireFolder(folder)));
   handle('notes:duplicate', (id) => requireWorkspace().store.duplicate(requireId(id)));
   handle('notes:save', (id, body) => requireWorkspace().store.save(requireId(id), requireText(body)));
   handle('notes:finalize', (id) => requireWorkspace().store.finalize(requireId(id)));
