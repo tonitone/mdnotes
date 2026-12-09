@@ -18,6 +18,7 @@ import { DEFAULT_NOTE_SORT, createdTime, groupNotes, isNoteSort, sortNotes, type
 import { markdownToHtml } from '../shared/markdown/html';
 import { markdownToWiki } from '../shared/markdown/wiki';
 import { openBackupDialog } from './backup-dialog';
+import { isMoveDialogOpen, openMoveDialog } from './move-dialog';
 import { isOutlineDialogOpen, openOutlineDialog } from './outline-dialog';
 import { EditorView } from '@codemirror/view';
 import { extractOutline, type OutlineEntry } from '../shared/markdown/outline';
@@ -131,6 +132,10 @@ export class App {
   private contextNoteId: string | null = null;
   /** Pin toggle chosen in the list's context menu; runs once the menu has closed. */
   private pendingContextPin = false;
+  /** "Move to …" chosen in the list's context menu; runs once the menu has closed. */
+  private pendingContextMove = false;
+  /** "Move to …" chosen in the editor's more menu; runs once the menu has closed. */
+  private pendingMove = false;
   private undoTimer = 0;
   /** The workspace folder's own name, shown as the root of the folder tree. */
   private workspaceName = '';
@@ -375,15 +380,20 @@ export class App {
     els.noteContextMenu.addEventListener('item-click', (event: Event) => {
       const action = (event as CustomEvent<{ item: HTMLElement }>).detail.item.dataset.action;
       if (action === 'toggle-pin') this.pendingContextPin = true;
+      if (action === 'move') this.pendingContextMove = true;
     });
     els.noteContextMenu.addEventListener('close', () => {
       const id = this.contextNoteId;
       const run = this.pendingContextPin;
+      const move = this.pendingContextMove;
       this.contextNoteId = null;
       this.pendingContextPin = false;
+      this.pendingContextMove = false;
       const note = id ? this.notes.find((n) => n.id === id) : undefined;
       // The list is rebuilt afterwards, so the focus moves to the note's new entry.
       if (run && note) void this.setPinned(note.id, !note.pinned, { focusListItem: true });
+      // The menu gives the focus back to the list entry first; the dialog then returns it there.
+      if (move && note) requestAnimationFrame(() => void this.moveNoteWithDialog(note.id, { focusListItem: true }));
     });
 
     els.exportButton.addEventListener('click', () => {
@@ -411,6 +421,7 @@ export class App {
         els.attachInput.click();
       }
       if (action === 'outline') this.pendingOutline = true;
+      if (action === 'move') this.pendingMove = true;
       if (action === 'toggle-pin') {
         const note = this.currentNote();
         if (note) void this.setPinned(note.id, !note.pinned);
@@ -424,7 +435,13 @@ export class App {
       this.pendingFormat = null;
       const outline = this.pendingOutline;
       this.pendingOutline = false;
+      const move = this.pendingMove;
+      this.pendingMove = false;
       if (outline) requestAnimationFrame(() => void this.openOutline());
+      if (move && this.currentId) {
+        const id = this.currentId;
+        requestAnimationFrame(() => void this.moveNoteWithDialog(id));
+      }
       // The menu gives the focus back to its button; wait for that, then move on to the editor.
       if (kind) requestAnimationFrame(() => this.runFormat(kind));
     });
@@ -1607,6 +1624,36 @@ export class App {
     }
   }
 
+  /**
+   * Asks for a folder and moves the note there. The note stays open; only its
+   * file moves (the file name stays). Folders are never created here.
+   */
+  private async moveNoteWithDialog(id: string, options: { focusListItem?: boolean } = {}): Promise<void> {
+    if (isMoveDialogOpen()) return;
+    try {
+      const current = folderOf(this.notes.find((n) => n.id === id)?.fileName ?? '');
+      // Folders that are links are not offered: a note is never filed into one.
+      const targets = await this.api.moveTargets();
+      const root = buildFolderTree(targets.map((f) => `${f}/x.md`), collationLocale());
+      const folder = await openMoveDialog({ root, rootName: this.workspaceName, current });
+      if (folder === null || folder === current) return;
+      // Pending edits are saved first, so the move starts from the latest text.
+      if (id === this.currentId) await this.flush();
+      const summary = await this.api.moveNote(id, folder);
+      this.applySaveResult(summary);
+      this.renderLibrary();
+      this.renderList();
+      if (options.focusListItem) {
+        // The list was rebuilt: the focus moves to the note's new entry.
+        await renderFinished();
+        this.listItems().find((item) => item.dataset.id === id)?.focus();
+      }
+      announce(t('announce.moved', { title: summary.title, folder: folder || this.workspaceName }));
+    } catch (err) {
+      this.showError(t('error.move'), err);
+    }
+  }
+
   private async copyFileName(): Promise<void> {
     if (!this.currentId) return;
     // The name follows the title only after a pause; settle a pending rename first.
@@ -1684,6 +1731,10 @@ export class App {
     await this.runSearch();
     const id = this.currentId;
     if (!id) return;
+
+    // Moved or renamed outside the app, content unchanged: only the file name differs.
+    const moved = event.moved?.find((m) => m.id === id);
+    if (moved) this.setFileName(moved.fileName);
 
     if (event.removed.includes(id)) {
       if (this.dirty) {

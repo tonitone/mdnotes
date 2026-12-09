@@ -186,6 +186,22 @@ export class NodeFs implements FsPort {
     }
   }
 
+  async folderIsLinked(folder: string): Promise<boolean> {
+    if (folder === '') return false;
+    this.resolve(folder); // Validates the path.
+    const parts = folder.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      try {
+        if ((await fsp.lstat(path.join(this.root, ...parts.slice(0, i)))).isSymbolicLink()) return true;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+        throw err;
+      }
+    }
+    return false;
+  }
+
   async create(name: string, text: string): Promise<void> {
     try {
       // "wx": fails if the file exists. Never overwrite.

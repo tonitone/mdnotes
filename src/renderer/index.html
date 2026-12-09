@@ -82,6 +82,7 @@
         <!-- Opened on a note in the list with the context menu key, Shift+F10 or a right click. -->
         <ui5-menu id="noteContextMenu" header-text="Aktionen für die Notiz" data-i18n-attr="header-text:notes.itemActions">
           <ui5-menu-item id="contextPinItem" text="Anheften" icon="pushpin-on" data-action="toggle-pin" data-i18n-attr="text:notes.pin"></ui5-menu-item>
+          <ui5-menu-item id="contextMoveItem" text="Verschieben nach …" icon="folder-blank" data-action="move" data-i18n-attr="text:notes.move"></ui5-menu-item>
         </ui5-menu>
         <div class="search-row">
           <ui5-input id="searchInput" type="Search" placeholder="Suchen" accessible-name="Notizen durchsuchen" data-i18n-attr="placeholder:search.placeholder; accessible-name:search.label" show-clear-icon disabled>
@@ -135,6 +136,7 @@
           </ui5-menu-item>
           <ui5-menu-item id="attachMenuItem" text="Datei anhängen …" icon="attachment" data-action="attach" data-i18n-attr="text:editor.attach"></ui5-menu-item>
           <ui5-menu-item text="Duplizieren" icon="duplicate" data-action="duplicate" data-i18n-attr="text:editor.duplicate"></ui5-menu-item>
+          <ui5-menu-item id="moveMenuItem" text="Verschieben nach …" icon="folder-blank" data-action="move" data-i18n-attr="text:editor.move"></ui5-menu-item>
           <ui5-menu-item text="Gliederung …" icon="list" data-action="outline" data-i18n-attr="text:editor.outline"></ui5-menu-item>
           <ui5-menu-item id="pinMenuItem" text="Anheften" icon="pushpin-on" data-action="toggle-pin" data-i18n-attr="text:notes.pin"></ui5-menu-item>
         </ui5-menu>

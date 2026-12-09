@@ -115,7 +115,7 @@ export class Workspace {
     try {
       const event = await this.store.refresh();
       if (process.platform === 'linux') this.syncDirWatchers();
-      if (event.changed.length || event.removed.length || event.added.length) this.onChange(event);
+      if (event.changed.length || event.removed.length || event.added.length || event.moved?.length) this.onChange(event);
     } catch (err) {
       console.error('Refreshing workspace failed:', err);
     }

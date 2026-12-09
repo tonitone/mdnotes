@@ -41,6 +41,11 @@ export interface FsPort {
    * not followed (used to find a trash entry's folder by its hash).
    */
   listFolders(): Promise<string[]>;
+  /**
+   * Whether `folder` or any folder above it (below the workspace root) is a symbolic link. A note is never
+   * moved into such a folder: the real file would leave the workspace (see `LinkKind`). `''` is never linked.
+   */
+  folderIsLinked(folder: string): Promise<boolean>;
   /** Creates a new file and fails if it exists (error code EEXIST). */
   create(name: string, text: string): Promise<void>;
   /** Replaces the content atomically: write a temp file, then rename. */
@@ -98,6 +103,8 @@ export class MemoryFs implements FsPort {
   private files = new Map<string, MemoryFile>();
   /** Folders ever created. Like on a real file system they stay when their last note leaves. */
   private dirs = new Map<string, string>();
+  /** Tests only: folders that simulate a symbolic link to a folder elsewhere. */
+  private linkedDirs = new Set<string>();
   private trash = new Map<string, MemoryFile>();
   private assets = new Map<string, Uint8Array>();
   private history = new Map<string, Map<string, string>>();
@@ -163,6 +170,13 @@ export class MemoryFs implements FsPort {
 
   async listFolders(): Promise<string[]> {
     return [...this.dirs.values()].filter((folder) => isScannedPath(`${folder}/x.md`));
+  }
+
+  async folderIsLinked(folder: string): Promise<boolean> {
+    if (folder === '') return false;
+    this.check(folder);
+    const parts = folder.split('/');
+    return parts.some((_, i) => this.linkedDirs.has(this.key(parts.slice(0, i + 1).join('/'))));
   }
 
   async create(name: string, text: string): Promise<void> {
@@ -270,6 +284,13 @@ export class MemoryFs implements FsPort {
     const kind = link ?? this.files.get(this.key(name))?.link;
     this.addDirs(name);
     this.files.set(this.key(name), { name, text, mtime, ...(kind && kind !== 'none' ? { link: kind } : {}) });
+  }
+
+  /** Tests only: make an existing or new folder behave like a link to a folder elsewhere. */
+  putLinkedFolder(folder: string): void {
+    this.check(folder);
+    this.addDirs(`${folder}/x`);
+    this.linkedDirs.add(this.key(folder));
   }
 
   /** Tests only: remove a file as if it was deleted outside the app. */
