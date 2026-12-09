@@ -154,6 +154,8 @@ test('an image still renders after the note moved deeper', async ({ page }) => {
   // Also after opening the note again from the list (the editor is rebuilt from the saved text).
   await item(page, 'Einkauf').click();
   await item(page, 'Bild').click();
+  await editor(page).click();
+  await page.keyboard.press('Control+Home');
   await expect(image).toHaveAttribute('src', /^blob:/);
   expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
 });
