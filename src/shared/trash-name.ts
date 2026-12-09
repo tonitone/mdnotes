@@ -19,10 +19,17 @@ import { isNoteFolder } from './workspace-path';
  * first 12 hex characters of the SHA-256 of the folder path instead. On
  * restore the hash is compared with the hashes of the folders that exist;
  * exactly one match means that folder, anything else means the root.
+ *
+ * The hash adds 13 bytes to the plain name. If even that is over the file
+ * system's limit for a name (a very long file name), the entry gets the plain
+ * root name and the folder is not remembered; the app says so when trashing.
  */
 
-/** File names are limited to 255 bytes on common file systems; a longer encoded folder is stored as a hash. */
+/** An encoded folder that would make the name longer than this is stored as a hash. */
 export const TRASH_NAME_MAX_BYTES = 200;
+
+/** File names are limited to 255 bytes on common file systems (ext4, APFS, NTFS in UTF-16 units). */
+export const FILE_NAME_LIMIT_BYTES = 255;
 
 /** Hex characters of the folder hash in a trash entry name. */
 export const FOLDER_HASH_LENGTH = 12;
@@ -62,10 +69,17 @@ export async function folderHash(folder: string): Promise<string> {
 
 /** The name of a trash entry. `folder` is `''` for a note in the root. */
 export async function trashNameFor(trashedAt: number, fileName: string, folder = ''): Promise<string> {
-  if (!folder) return `${trashedAt}--${fileName}`;
+  const plain = `${trashedAt}--${fileName}`;
+  if (!folder) return plain;
   const name = `${trashedAt}@${encodeFolder(folder)}--${fileName}`;
-  if (new TextEncoder().encode(name).length <= TRASH_NAME_MAX_BYTES) return name;
-  return `${trashedAt}#${await folderHash(folder)}--${fileName}`;
+  if (byteLength(name) <= TRASH_NAME_MAX_BYTES) return name;
+  const hashed = `${trashedAt}#${await folderHash(folder)}--${fileName}`;
+  // Never make an entry name longer than the file system allows when the plain name would still fit.
+  return byteLength(hashed) <= FILE_NAME_LIMIT_BYTES ? hashed : plain;
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
 
 export function parseTrashName(trashName: string): TrashNameInfo | null {

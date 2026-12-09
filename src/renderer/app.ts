@@ -1453,6 +1453,7 @@ export class App {
     if (!id) return;
     await this.flush();
     const title = this.notes.find((n) => n.id === id)?.title ?? '';
+    const fileName = this.notes.find((n) => n.id === id)?.fileName ?? '';
     try {
       // A link or a note in a linked folder is moved only after confirmation; the main process checks again before moving.
       const kind = await this.api.noteLinkKind(id);
@@ -1474,6 +1475,13 @@ export class App {
       // The live region announces; the strip with its button replaces the toast.
       announce(t('announce.trashed', { title }), { toast: false });
       this.showUndo(t('announce.trashed', { title }), trashName);
+      // A real file from a linked folder is never filed back into it. Otherwise a folder that the entry name
+      // carries neither encoded nor as a hash (file name too long) cannot be restored, so say so now.
+      const folder = kind === 'linkedFolder' ? '' : folderOf(fileName);
+      const info = parseTrashName(trashName);
+      if (folder && info && !info.folder && !info.folderHash) {
+        this.showNotice('Information', t('notice.folderNotRemembered', { folder }));
+      }
     } catch (err) {
       this.showError(t('error.trash'), err);
     }

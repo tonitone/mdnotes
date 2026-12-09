@@ -214,6 +214,7 @@ export const en: Messages = {
   'notice.folderGoneCreate': 'The folder “{folder}” no longer exists. The note was created in the workspace folder.',
   'notice.folderGoneRestore': 'The folder “{folder}” no longer exists. The note was restored to the workspace folder.',
   'notice.folderGoneRestoreUnnamed': 'The original folder of the note no longer exists. The note was restored to the workspace folder.',
+  'notice.folderNotRemembered': 'The file name of this note is too long to keep its folder “{folder}” in the trash. When restored, the note goes into the workspace folder.',
 
   'label.renameTitle': 'Rename label',
   'label.newName': 'New name',
