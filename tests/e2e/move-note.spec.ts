@@ -151,6 +151,9 @@ test('an image still renders after the note moved deeper', async ({ page }) => {
   // The path in the note stays `assets/…`: the app resolves it from the workspace root, wherever the note is.
   await expect(image).toHaveAttribute('src', /^blob:/);
   expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  await page.keyboard.press('Control+End');
-  await expect(editor(page)).toContainText('(assets/');
+  // Also after opening the note again from the list (the editor is rebuilt from the saved text).
+  await item(page, 'Einkauf').click();
+  await item(page, 'Bild').click();
+  await expect(image).toHaveAttribute('src', /^blob:/);
+  expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
 });
