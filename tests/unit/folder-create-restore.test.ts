@@ -7,7 +7,7 @@ import { NodeFs } from '../../src/main/node-fs';
 import { MemoryFs, type FsPort } from '../../src/shared/fs-port';
 import { parseNote } from '../../src/shared/note';
 import { NoteStore } from '../../src/shared/note-store';
-import { TRASH_NAME_MAX_BYTES, TRASH_NAME_PATTERN, folderForHash, folderHash, parseTrashName, trashNameFor } from '../../src/shared/trash-name';
+import { FILE_NAME_LIMIT_BYTES, TRASH_NAME_MAX_BYTES, TRASH_NAME_PATTERN, folderForHash, folderHash, parseTrashName, trashNameFor } from '../../src/shared/trash-name';
 import { isNoteFolder } from '../../src/shared/workspace-path';
 
 const ID_A = '01JAB3K9ZZ4QWERTYVPASD0001';
@@ -294,6 +294,34 @@ for (const backend of backends) {
       assert.equal((await store.restore(trashName)).fileName, `${LONG}/plan.md`);
     });
 
+    it('still trashes a note whose file name leaves no room for the folder hash, and restores it into the root', async () => {
+      // 230 bytes: the plain entry name has 245 bytes, the hashed one would have 258 (over the 255-byte limit).
+      const fileName = `${'n'.repeat(227)}.md`;
+      await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+      await store.scan();
+      const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
+      assert.equal(trashName, `1700000000000--${fileName}`);
+      assert.deepEqual(await b.fs.listTrash(), [trashName]);
+      const fresh = new NoteStore(b.fs);
+      await fresh.scan();
+      const restored = await fresh.restore(trashName);
+      assert.equal(restored.fileName, fileName);
+      assert.equal(restored.id, ID_A);
+    });
+
+    it('keeps the folder hash for the longest file name it fits with', async () => {
+      // 227 bytes: the hashed entry name has exactly 255 bytes.
+      const fileName = `${'n'.repeat(224)}.md`;
+      await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+      await store.scan();
+      const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
+      assert.equal(new TextEncoder().encode(trashName).length, FILE_NAME_LIMIT_BYTES);
+      assert.equal(parseTrashName(trashName)?.folderHash, await folderHash('projekte'));
+      const fresh = new NoteStore(b.fs);
+      await fresh.scan();
+      assert.equal((await fresh.restore(trashName)).fileName, `projekte/${fileName}`);
+    });
+
     it('lists the folders of the workspace, empty ones included, without hidden ones', async () => {
       await b.put('a/b/n.md', '# N');
       await b.mkdir('leer');
@@ -365,6 +393,18 @@ describe('trash entry names', () => {
     const fits = await trashNameFor(1_700_000_000_000, 'plan--abc123.md', 'x'.repeat(40));
     assert.ok(new TextEncoder().encode(fits).length <= TRASH_NAME_MAX_BYTES);
     assert.equal(parseTrashName(fits)?.folder, 'x'.repeat(40));
+  });
+
+  it('never returns a hashed name over the file name limit', async () => {
+    for (const length of [200, 227, 228, 240]) {
+      const fileName = `${'n'.repeat(length - 3)}.md`;
+      const name = await trashNameFor(1_700_000_000_000, fileName, 'a/b');
+      const bytes = new TextEncoder().encode(name).length;
+      if (parseTrashName(name)?.folderHash) assert.ok(bytes <= FILE_NAME_LIMIT_BYTES, `${length}: ${bytes}`);
+      else assert.equal(name, `1700000000000--${fileName}`, `${length}: plain root name`);
+    }
+    assert.ok(parseTrashName(await trashNameFor(1_700_000_000_000, `${'n'.repeat(224)}.md`, 'a/b'))?.folderHash);
+    assert.equal(parseTrashName(await trashNameFor(1_700_000_000_000, `${'n'.repeat(225)}.md`, 'a/b'))?.folderHash, undefined);
   });
 
   it('hashes the folder path with SHA-256, 12 hex characters', async () => {

@@ -182,6 +182,17 @@ test('a note from a folder with a name too long for the trash entry is restored 
   await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', `${long}/lang.md`);
 });
 
+test('trashing a note whose file name is too long to keep its folder says it will restore into the root', async ({ page }) => {
+  // 230 bytes: the trash entry name has no room left for the folder or its hash.
+  const fileName = `${'n'.repeat(227)}.md`;
+  await addOutsideFile(page, `projekte/${fileName}`, '# Langer Name\n\nText');
+  await listItems(page).filter({ hasText: 'Langer Name' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Ordner „projekte“');
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(listItems(page).filter({ hasText: 'Langer Name' })).toHaveAttribute('tooltip', fileName);
+});
+
 test('a note from a long folder that is gone is restored into the root with a notice', async ({ page }) => {
   const long = '日'.repeat(25);
   await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
