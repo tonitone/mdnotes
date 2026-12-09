@@ -7,10 +7,22 @@ import { NodeFs } from '../../src/main/node-fs';
 import { MemoryFs, type FsPort } from '../../src/shared/fs-port';
 import { parseNote } from '../../src/shared/note';
 import { NoteStore } from '../../src/shared/note-store';
-import { FILE_NAME_LIMIT_BYTES, TRASH_NAME_MAX_BYTES, TRASH_NAME_PATTERN, folderForHash, folderHash, parseTrashName, trashNameFor } from '../../src/shared/trash-name';
+import {
+  FILE_NAME_LIMIT_BYTES,
+  TRASH_NAME_MAX_BYTES,
+  TRASH_NAME_PATTERN,
+  folderForHash,
+  folderHash,
+  parseTrashName,
+  parseTrashSidecar,
+  parseTrashSidecarName,
+  trashNameFor,
+  trashSidecarName,
+} from '../../src/shared/trash-name';
 import { isNoteFolder } from '../../src/shared/workspace-path';
 
 const ID_A = '01JAB3K9ZZ4QWERTYVPASD0001';
+const ID_B = '01JAB3K9ZZ4QWERTYVPASD0002';
 /** 25 CJK characters: 75 bytes on disk, but 225 bytes percent-encoded, so too long for a trash entry name. */
 const LONG = '日'.repeat(25);
 const noteText = (id: string, title: string) => `---\nid: ${id}\nlabels: []\ncreated: 2026-01-01T00:00:00.000Z\n---\n# ${title}`;
@@ -294,19 +306,95 @@ for (const backend of backends) {
       assert.equal((await store.restore(trashName)).fileName, `${LONG}/plan.md`);
     });
 
-    it('still trashes a note whose file name leaves no room for the folder hash, and restores it into the root', async () => {
+    describe('with a file name that leaves no room for the folder hash', () => {
       // 230 bytes: the plain entry name has 245 bytes, the hashed one would have 258 (over the 255-byte limit).
       const fileName = `${'n'.repeat(227)}.md`;
-      await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
-      await store.scan();
-      const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
-      assert.equal(trashName, `1700000000000--${fileName}`);
-      assert.deepEqual(await b.fs.listTrash(), [trashName]);
-      const fresh = new NoteStore(b.fs);
-      await fresh.scan();
-      const restored = await fresh.restore(trashName);
-      assert.equal(restored.fileName, fileName);
-      assert.equal(restored.id, ID_A);
+      const at = new Date(1_700_000_000_000);
+
+      it('keeps the folder in a sidecar and restores the note into it after a restart', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await store.scan();
+        const trashName = await store.trash(ID_A, at);
+        assert.equal(trashName, `1700000000000~-${fileName}`);
+        assert.match(trashName, TRASH_NAME_PATTERN);
+        const sidecar = await trashSidecarName(trashName);
+        assert.match(sidecar, /^1700000000000~[0-9a-f]{16}\.folder$/);
+        assert.equal(new TextEncoder().encode(sidecar).length, 37);
+        assert.deepEqual((await b.fs.listTrash()).sort(), [sidecar, trashName].sort());
+        assert.equal(await b.fs.readTrash(sidecar), 'projekte');
+        const fresh = new NoteStore(b.fs);
+        await fresh.scan();
+        assert.deepEqual((await fresh.listTrash()).map((e) => e.trashName), [trashName], 'the sidecar is not a trash entry');
+        const restored = await fresh.restore(trashName);
+        assert.equal(restored.fileName, `projekte/${fileName}`);
+        assert.equal(restored.id, ID_A);
+        assert.equal(restored.folderFallback, undefined);
+        assert.deepEqual(await b.fs.listTrash(), [], 'the sidecar is removed with the entry');
+      });
+
+      it('restores into the root under the full file name when the folder is gone', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await store.scan();
+        const trashName = await store.trash(ID_A, at);
+        await b.removeFolder('projekte');
+        const restored = await store.restore(trashName);
+        assert.equal(restored.fileName, fileName);
+        assert.deepEqual(restored.folderFallback, { reason: 'gone', folder: 'projekte' });
+        assert.equal(await b.fs.folderExists('projekte'), false, 'the folder is not recreated');
+        assert.deepEqual(await b.fs.listTrash(), []);
+      });
+
+      it('restores into the root under the full file name when the sidecar is missing', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await store.scan();
+        const trashName = await store.trash(ID_A, at);
+        await b.fs.deleteFromTrash(await trashSidecarName(trashName));
+        const restored = await store.restore(trashName);
+        assert.equal(restored.fileName, fileName);
+        assert.deepEqual(restored.folderFallback, { reason: 'unknown', folder: '' });
+      });
+
+      it('restores into the root when the sidecar names an invalid folder', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await store.scan();
+        const trashName = await store.trash(ID_A, at);
+        const sidecar = await trashSidecarName(trashName);
+        for (const bad of ['../draussen', '/abs', '.git', 'a\\b', '']) {
+          await b.fs.deleteFromTrash(sidecar).catch(() => {});
+          await b.fs.createInTrash(sidecar, bad);
+          assert.equal(parseTrashSidecar(bad), '', bad);
+        }
+        const restored = await store.restore(trashName);
+        assert.equal(restored.fileName, fileName);
+        assert.deepEqual(restored.folderFallback, { reason: 'unknown', folder: '' });
+        assert.deepEqual(await b.listAll(), [fileName], 'nothing is written outside the scanned workspace');
+      });
+
+      it('never overwrites an existing sidecar and leaves the note in place when it cannot be written', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await store.scan();
+        const sidecar = await trashSidecarName(`1700000000000~-${fileName}`);
+        await b.fs.createInTrash(sidecar, 'anderes');
+        await assert.rejects(store.trash(ID_A, at));
+        assert.equal(await b.fs.readTrash(sidecar), 'anderes');
+        assert.deepEqual(await b.listAll(), [`projekte/${fileName}`]);
+      });
+
+      it('deletes the sidecar with the entry, and purges it with the entry or on its own', async () => {
+        await b.put(`projekte/${fileName}`, noteText(ID_A, 'Lang'));
+        await b.put(`projekte/${'m'.repeat(227)}.md`, noteText(ID_B, 'Lang 2'));
+        await store.scan();
+        const first = await store.trash(ID_A, new Date(Date.UTC(2026, 0, 1)));
+        await store.deleteFromTrash(first);
+        assert.deepEqual(await b.fs.listTrash(), []);
+        const second = await store.trash(ID_B, new Date(Date.UTC(2026, 0, 1)));
+        // An orphaned sidecar, e.g. after its entry was removed by hand.
+        const orphan = await trashSidecarName(`${Date.UTC(2026, 0, 2)}~-weg.md`);
+        await b.fs.createInTrash(orphan, 'projekte');
+        assert.equal(await store.purgeTrash(1000, new Date(Date.UTC(2026, 6, 1))), 1);
+        assert.deepEqual(await b.fs.listTrash(), []);
+        assert.ok(second);
+      });
     });
 
     it('keeps the folder hash for the longest file name it fits with', async () => {
@@ -395,16 +483,35 @@ describe('trash entry names', () => {
     assert.equal(parseTrashName(fits)?.folder, 'x'.repeat(40));
   });
 
-  it('never returns a hashed name over the file name limit', async () => {
+  it('never makes an entry name longer than the plain one when the hash does not fit', async () => {
     for (const length of [200, 227, 228, 240]) {
       const fileName = `${'n'.repeat(length - 3)}.md`;
       const name = await trashNameFor(1_700_000_000_000, fileName, 'a/b');
       const bytes = new TextEncoder().encode(name).length;
-      if (parseTrashName(name)?.folderHash) assert.ok(bytes <= FILE_NAME_LIMIT_BYTES, `${length}: ${bytes}`);
-      else assert.equal(name, `1700000000000--${fileName}`, `${length}: plain root name`);
+      const info = parseTrashName(name);
+      if (info?.folderHash) assert.ok(bytes <= FILE_NAME_LIMIT_BYTES, `${length}: ${bytes}`);
+      else {
+        assert.equal(name, `1700000000000~-${fileName}`, `${length}: sidecar name`);
+        assert.equal(bytes, new TextEncoder().encode(`1700000000000--${fileName}`).length);
+        assert.deepEqual(info, { trashedAt: 1_700_000_000_000, folder: '', folderInSidecar: true, fileName });
+      }
     }
     assert.ok(parseTrashName(await trashNameFor(1_700_000_000_000, `${'n'.repeat(224)}.md`, 'a/b'))?.folderHash);
-    assert.equal(parseTrashName(await trashNameFor(1_700_000_000_000, `${'n'.repeat(225)}.md`, 'a/b'))?.folderHash, undefined);
+    assert.ok(parseTrashName(await trashNameFor(1_700_000_000_000, `${'n'.repeat(225)}.md`, 'a/b'))?.folderInSidecar);
+    // A root note never gets a sidecar.
+    assert.equal(await trashNameFor(1_700_000_000_000, `${'n'.repeat(237)}.md`), `1700000000000--${'n'.repeat(237)}.md`);
+  });
+
+  it('names sidecars with a fixed length and reads only valid folders from them', async () => {
+    const name = await trashSidecarName(`1700000000000~-${'n'.repeat(237)}.md`);
+    assert.match(name, /^1700000000000~[0-9a-f]{16}\.folder$/);
+    assert.notEqual(name, await trashSidecarName('1700000000000~-other.md'));
+    assert.equal(parseTrashSidecarName(name), 1_700_000_000_000);
+    assert.equal(parseTrashSidecarName('1700000000000--plan.md'), null);
+    assert.equal(parseTrashName(name), null, 'a sidecar is not a trash entry');
+    assert.ok(!TRASH_NAME_PATTERN.test(name), 'and is never accepted over IPC');
+    assert.equal(parseTrashSidecar('Büro/2026\n'), 'Büro/2026');
+    for (const bad of ['..', '../x', '/abs', 'C:\\x', '.git', 'a//b', '']) assert.equal(parseTrashSidecar(bad), '', bad);
   });
 
   it('hashes the folder path with SHA-256, 12 hex characters', async () => {
@@ -432,6 +539,7 @@ describe('trash entry names', () => {
   it('accepts over IPC only names without path separators', () => {
     assert.ok(TRASH_NAME_PATTERN.test('1700000000000--plan.md'));
     assert.ok(TRASH_NAME_PATTERN.test('1700000000000@a%2Fb--plan.md'));
+    assert.ok(TRASH_NAME_PATTERN.test('1700000000000~-plan.md'));
     for (const bad of ['../1700000000000--plan.md', '1700000000000@a/b--plan.md', '1700000000000@a\\b--plan.md', '1700000000000@--plan.md', 'x--plan.md']) {
       assert.ok(!TRASH_NAME_PATTERN.test(bad), bad);
     }
