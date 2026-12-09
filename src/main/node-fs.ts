@@ -260,6 +260,17 @@ export class NodeFs implements FsPort {
     return fsp.readFile(this.resolveIn(TRASH_DIR, trashName), 'utf8');
   }
 
+  async createInTrash(trashName: string, text: string): Promise<void> {
+    await fsp.mkdir(path.join(this.root, TRASH_DIR), { recursive: true });
+    try {
+      // "wx": fails if the file exists. Never overwrite.
+      await fsp.writeFile(this.resolveIn(TRASH_DIR, trashName), text, { encoding: 'utf8', flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new FileExistsError(trashName);
+      throw err;
+    }
+  }
+
   async moveToTrash(name: string, trashName: string): Promise<void> {
     await fsp.mkdir(path.join(this.root, TRASH_DIR), { recursive: true });
     await this.move(this.resolve(name), this.resolveIn(TRASH_DIR, trashName), false, trashName);

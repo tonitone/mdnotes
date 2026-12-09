@@ -6,6 +6,7 @@ import type {
   NotesApi,
   NotesChangedEvent,
   RecoveryEntry,
+  RestoredNote,
   SaveResult,
   SearchHit,
   TrashEntry,
@@ -22,7 +23,6 @@ import { EditorView } from '@codemirror/view';
 import { extractOutline, type OutlineEntry } from '../shared/markdown/outline';
 import { countText } from '../shared/markdown/count';
 import { linksTo } from '../shared/wikilinks';
-import { parseTrashName } from '../shared/trash-name';
 import { folderOf } from '../shared/workspace-path';
 import { ancestorsOf, buildFolderTree, findFolder, type FolderNode } from '../shared/folder-tree';
 import { isShortcutsDialogOpen, openShortcutsDialog } from './shortcuts-dialog';
@@ -1453,7 +1453,6 @@ export class App {
     if (!id) return;
     await this.flush();
     const title = this.notes.find((n) => n.id === id)?.title ?? '';
-    const fileName = this.notes.find((n) => n.id === id)?.fileName ?? '';
     try {
       // A link or a note in a linked folder is moved only after confirmation; the main process checks again before moving.
       const kind = await this.api.noteLinkKind(id);
@@ -1475,13 +1474,6 @@ export class App {
       // The live region announces; the strip with its button replaces the toast.
       announce(t('announce.trashed', { title }), { toast: false });
       this.showUndo(t('announce.trashed', { title }), trashName);
-      // A real file from a linked folder is never filed back into it. Otherwise a folder that the entry name
-      // carries neither encoded nor as a hash (file name too long) cannot be restored, so say so now.
-      const folder = kind === 'linkedFolder' ? '' : folderOf(fileName);
-      const info = parseTrashName(trashName);
-      if (folder && info && !info.folder && !info.folderHash) {
-        this.showNotice('Information', t('notice.folderNotRemembered', { folder }));
-      }
     } catch (err) {
       this.showError(t('error.trash'), err);
     }
@@ -1515,7 +1507,7 @@ export class App {
       await this.setView({ kind: 'all' });
       announce(t('announce.restored', { title: summary.title }));
       await this.openNote(summary.id);
-      this.noticeIfFolderGone(trashName, summary);
+      this.noticeIfFolderGone(summary);
     } catch (err) {
       this.showError(t('error.restore'), err);
     }
@@ -1549,22 +1541,20 @@ export class App {
       this.renderLibrary();
       this.renderList();
       announce(t('announce.restored', { title: summary.title }));
-      this.noticeIfFolderGone(name, summary);
+      this.noticeIfFolderGone(summary);
     } catch (err) {
       this.showError(t('error.restore'), err);
     }
   }
 
-  /** Tells the user when a restored note could not go back to its folder because that folder is gone. */
-  private noticeIfFolderGone(trashName: string, restored: NoteSummary): void {
-    const info = parseTrashName(trashName);
-    if (!info) return;
+  /** Tells the user when a restored note could not go back to its folder and went into the root instead. */
+  private noticeIfFolderGone(restored: RestoredNote): void {
+    const fallback = restored.folderFallback;
+    if (!fallback) return;
+    if (fallback.reason === 'unknown') this.showNotice('Information', t('notice.folderUnknownRestore'));
     // A folder too long for the entry name is known by its hash only, so the notice cannot name it.
-    if (info.folderHash) {
-      if (!folderOf(restored.fileName)) this.showNotice('Information', t('notice.folderGoneRestoreUnnamed'));
-    } else if (info.folder && folderOf(restored.fileName) !== info.folder) {
-      this.showNotice('Information', t('notice.folderGoneRestore', { folder: info.folder }));
-    }
+    else if (!fallback.folder) this.showNotice('Information', t('notice.folderGoneRestoreUnnamed'));
+    else this.showNotice('Information', t('notice.folderGoneRestore', { folder: fallback.folder }));
   }
 
   private async deleteCurrentTrashForever(): Promise<void> {

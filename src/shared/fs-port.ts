@@ -52,6 +52,8 @@ export interface FsPort {
   /** File names in `.trash/`. */
   listTrash(): Promise<string[]>;
   readTrash(trashName: string): Promise<string>;
+  /** Creates a small file in `.trash/` that is not a note (a sidecar). Fails if it exists; never overwrites. */
+  createInTrash(trashName: string, text: string): Promise<void>;
   /** Moves a note into `.trash/` under a new name. Fails if that name exists. */
   moveToTrash(name: string, trashName: string): Promise<void>;
   /** Moves a file out of `.trash/` back into the workspace. Fails if `name` exists. */
@@ -196,6 +198,11 @@ export class MemoryFs implements FsPort {
 
   async readTrash(trashName: string): Promise<string> {
     return this.get(this.trash, trashName).text;
+  }
+
+  async createInTrash(trashName: string, text: string): Promise<void> {
+    if (this.trash.has(this.key(trashName))) throw new FileExistsError(trashName);
+    this.trash.set(this.key(trashName), { name: trashName, text, mtime: this.tick() });
   }
 
   async moveToTrash(name: string, trashName: string): Promise<void> {
