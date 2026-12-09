@@ -24,7 +24,8 @@
   encoded folder is longer than 200 bytes, the name is `<ms>#<hash>--<file>.md` instead, where `<hash>` is the first
   12 hex characters of the SHA-256 of the folder path (with `/`). On restore the hash is compared with the folders
   that exist now: exactly one match means that folder, no match or more than one means the root, and the note is
-  never put anywhere by guess. The hash adds 13 bytes to the plain name; if that would make the entry name longer than
+  never put anywhere by guess. A note that is itself a link never gets a hash (its folder may be reached through a
+  link, and the hash is looked up among real folders only); a long folder goes into the sidecar described below. The hash adds 13 bytes to the plain name; if that would make the entry name longer than
   255 bytes (a very long file name), the entry is named `<ms>~-<file>.md` (as long as the plain name) and the folder
   goes into a sidecar file `.trash/<ms>~<16 hex>.folder` (fixed length, the hex is from the SHA-256 of the entry name)
   that holds the folder path as plain text. It is written before the note is moved and removed on restore, on
