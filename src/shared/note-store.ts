@@ -657,12 +657,20 @@ export class NoteStore {
         if (info && now.getTime() - info.trashedAt > maxAgeMs) {
           await this.deleteTrashEntry(trashName);
           count++;
-          continue;
         }
-        // A sidecar whose entry is gone (e.g. removed by hand) is dropped with the same age rule; it is not counted.
-        const sidecarTime = parseTrashSidecarName(trashName);
-        if (sidecarTime !== null && now.getTime() - sidecarTime > maxAgeMs) {
-          await this.fs.deleteFromTrash(trashName).catch(() => {});
+      }
+      // Sidecars only after their entries: a sidecar whose entry is still there (its deletion
+      // failed, or it is young) stays, so that note can still go back into its folder.
+      // Orphaned sidecars (entry removed by hand) are dropped with the same age rule, not counted.
+      const keep = new Set<string>();
+      const names = await this.fs.listTrash();
+      for (const name of names) {
+        if (parseTrashName(name)?.folderInSidecar) keep.add(await trashSidecarName(name));
+      }
+      for (const name of names) {
+        const sidecarTime = parseTrashSidecarName(name);
+        if (sidecarTime !== null && !keep.has(name) && now.getTime() - sidecarTime > maxAgeMs) {
+          await this.fs.deleteFromTrash(name).catch(() => {});
         }
       }
       return count;
