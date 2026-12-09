@@ -229,7 +229,11 @@ test('a new note in a folder view is created in that folder and the view stays',
 test('a new note in a nested folder view is created in the nested folder', async ({ page }) => {
   await addNestedNotes(page);
   await choose(page, 'projekte');
+  await expect(page.locator('#notesTitle')).toHaveText('projekte');
   await page.keyboard.press('ArrowRight');
+  // Wait for the children before moving down, as the other keyboard tests do.
+  await expect(folder(page, 'projekte')).toHaveJSProperty('expanded', true);
+  await expect(folder(page, 'projekte/2026')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('#notesTitle')).toHaveText('2026');
