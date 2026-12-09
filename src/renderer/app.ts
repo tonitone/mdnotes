@@ -1453,7 +1453,6 @@ export class App {
     if (!id) return;
     await this.flush();
     const title = this.notes.find((n) => n.id === id)?.title ?? '';
-    const fileName = this.notes.find((n) => n.id === id)?.fileName ?? '';
     try {
       // A link or a note in a linked folder is moved only after confirmation; the main process checks again before moving.
       const kind = await this.api.noteLinkKind(id);
@@ -1475,10 +1474,6 @@ export class App {
       // The live region announces; the strip with its button replaces the toast.
       announce(t('announce.trashed', { title }), { toast: false });
       this.showUndo(t('announce.trashed', { title }), trashName);
-      // A real file from a linked folder is never filed back into it. Otherwise a folder that is missing
-      // from the trash entry's name (too long) cannot be restored, so say so now, not only on restore.
-      const folder = kind === 'linkedFolder' ? '' : folderOf(fileName);
-      if (folder && !parseTrashName(trashName)?.folder) this.showNotice('Information', t('notice.folderNotRemembered', { folder }));
     } catch (err) {
       this.showError(t('error.trash'), err);
     }
@@ -1554,8 +1549,14 @@ export class App {
 
   /** Tells the user when a restored note could not go back to its folder because that folder is gone. */
   private noticeIfFolderGone(trashName: string, restored: NoteSummary): void {
-    const folder = parseTrashName(trashName)?.folder ?? '';
-    if (folder && folderOf(restored.fileName) !== folder) this.showNotice('Information', t('notice.folderGoneRestore', { folder }));
+    const info = parseTrashName(trashName);
+    if (!info) return;
+    // A folder too long for the entry name is known by its hash only, so the notice cannot name it.
+    if (info.folderHash) {
+      if (!folderOf(restored.fileName)) this.showNotice('Information', t('notice.folderGoneRestoreUnnamed'));
+    } else if (info.folder && folderOf(restored.fileName) !== info.folder) {
+      this.showNotice('Information', t('notice.folderGoneRestore', { folder: info.folder }));
+    }
   }
 
   private async deleteCurrentTrashForever(): Promise<void> {
