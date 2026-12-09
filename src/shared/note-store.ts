@@ -1,4 +1,4 @@
-import type { NoteDoc, NoteSummary, NotesChangedEvent, SaveResult, SearchHit, TrashEntry } from './api';
+import type { NoteDoc, NoteSummary, NotesChangedEvent, RestoredNote, SaveResult, SearchHit, TrashEntry } from './api';
 import { FileExistsError, type FsPort, type LinkKind } from './fs-port';
 import { VersionStore, type VersionInfo } from './history';
 import {
@@ -13,8 +13,15 @@ import {
   untitled,
   type NoteMeta,
 } from './note';
-import { folderForHash, parseTrashName, trashNameFor } from './trash-name';
 import { ancestorsOf } from './folder-tree';
+import {
+  folderForHash,
+  parseTrashName,
+  parseTrashSidecar,
+  parseTrashSidecarName,
+  trashNameFor,
+  trashSidecarName,
+} from './trash-name';
 import { baseName, folderOf, isNotePath, isNoteFolder, joinPath } from './workspace-path';
 
 interface Entry {
@@ -617,8 +624,23 @@ export class NoteStore {
       // The folder is part of the trash name, so restore can put the note back. A real file from
       // a linked folder leaves that folder, so it is not remembered (it restores as a plain file in the root).
       const folder = kind === 'linkedFolder' ? '' : folderOf(e.fileName);
-      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder);
-      await this.fs.moveToTrash(e.fileName, trashName);
+      // `linkKind()` reports `link` before it looks at the folders, so a note link may lie below a
+      // linked folder: its long folder goes into a sidecar, never a hash (found among real folders only).
+      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder, kind !== 'link');
+      if (!parseTrashName(trashName)?.folderInSidecar) {
+        await this.fs.moveToTrash(e.fileName, trashName);
+      } else {
+        // The file name left no room for the folder: it goes into a sidecar, written first, so an
+        // entry never exists without it. A sidecar left behind by a failed move is removed again.
+        const sidecar = await trashSidecarName(trashName);
+        await this.fs.createInTrash(sidecar, folder);
+        try {
+          await this.fs.moveToTrash(e.fileName, trashName);
+        } catch (err) {
+          await this.fs.deleteFromTrash(sidecar).catch(() => {});
+          throw err;
+        }
+      }
       this.entries.delete(id);
       return trashName;
     });
@@ -652,20 +674,32 @@ export class NoteStore {
    * gone it goes into the root; the folder is never recreated and an existing
    * file is never replaced (a counter is appended instead).
    */
-  restore(trashName: string): Promise<NoteSummary> {
+  restore(trashName: string): Promise<RestoredNote> {
     return this.serial(async () => {
       const info = parseTrashName(trashName);
       if (!info) throw new Error(`Not a trash entry: ${trashName}`);
       let folder = info.folder;
-      // A folder that was too long for the name is found again by its hash among the folders that exist now.
-      if (info.folderHash) folder = await folderForHash(info.folderHash, await this.fs.listFolders());
-      if (folder && !(await this.fs.folderExists(folder))) folder = '';
+      let fallback: RestoredNote['folderFallback'];
+      const sidecar = info.folderInSidecar ? await trashSidecarName(trashName) : '';
+      if (info.folderHash) {
+        // A folder that was too long for the name is found again by its hash among the folders that exist now.
+        folder = await folderForHash(info.folderHash, await this.fs.listFolders());
+        if (!folder) fallback = { reason: 'gone', folder: '' };
+      } else if (sidecar) {
+        folder = parseTrashSidecar(await this.fs.readTrash(sidecar).catch(() => ''));
+        if (!folder) fallback = { reason: 'unknown', folder: '' };
+      }
+      if (folder && !(await this.fs.folderExists(folder))) {
+        fallback = { reason: 'gone', folder };
+        folder = '';
+      }
       const target = await this.uniqueName(joinPath(folder, info.fileName));
       await this.fs.restoreFromTrash(trashName, target);
+      if (sidecar) await this.fs.deleteFromTrash(sidecar).catch(() => {});
       const { id, entry } = await this.load(target, await this.fs.read(target));
       if (entry.idPending) await this.write(id, entry);
       this.entries.set(id, entry);
-      return this.summary(id, entry);
+      return { ...this.summary(id, entry), ...(fallback ? { folderFallback: fallback } : {}) };
     });
   }
 
@@ -677,6 +711,7 @@ export class NoteStore {
   private async deleteTrashEntry(trashName: string): Promise<void> {
     const { meta } = parseNote(await this.fs.readTrash(trashName));
     await this.fs.deleteFromTrash(trashName);
+    if (parseTrashName(trashName)?.folderInSidecar) await this.fs.deleteFromTrash(await trashSidecarName(trashName)).catch(() => {});
     // Only drop the history if no live note uses the same ID (e.g. a restored copy).
     if (meta.id && isNoteId(meta.id) && !this.entries.has(meta.id)) await this.versions.deleteAll(meta.id);
   }
@@ -690,6 +725,20 @@ export class NoteStore {
         if (info && now.getTime() - info.trashedAt > maxAgeMs) {
           await this.deleteTrashEntry(trashName);
           count++;
+        }
+      }
+      // Sidecars only after their entries: a sidecar whose entry is still there (its deletion
+      // failed, or it is young) stays, so that note can still go back into its folder.
+      // Orphaned sidecars (entry removed by hand) are dropped with the same age rule, not counted.
+      const keep = new Set<string>();
+      const names = await this.fs.listTrash();
+      for (const name of names) {
+        if (parseTrashName(name)?.folderInSidecar) keep.add(await trashSidecarName(name));
+      }
+      for (const name of names) {
+        const sidecarTime = parseTrashSidecarName(name);
+        if (sidecarTime !== null && !keep.has(name) && now.getTime() - sidecarTime > maxAgeMs) {
+          await this.fs.deleteFromTrash(name).catch(() => {});
         }
       }
       return count;

@@ -36,8 +36,9 @@ export interface FsPort {
    */
   folderExists(folder: string): Promise<boolean>;
   /**
-   * Relative paths of all existing folders in the scanned part of the workspace
-   * (the same ones `list()` walks), empty folders included, without the root.
+   * Relative paths of all existing real folders in the scanned part of the
+   * workspace, empty folders included, without the root. Links to folders are
+   * not followed (used to find a trash entry's folder by its hash).
    */
   listFolders(): Promise<string[]>;
   /**
@@ -57,6 +58,8 @@ export interface FsPort {
   /** File names in `.trash/`. */
   listTrash(): Promise<string[]>;
   readTrash(trashName: string): Promise<string>;
+  /** Creates a small file in `.trash/` that is not a note (a sidecar). Fails if it exists; never overwrites. */
+  createInTrash(trashName: string, text: string): Promise<void>;
   /** Moves a note into `.trash/` under a new name. Fails if that name exists. */
   moveToTrash(name: string, trashName: string): Promise<void>;
   /** Moves a file out of `.trash/` back into the workspace. Fails if `name` exists. */
@@ -210,6 +213,11 @@ export class MemoryFs implements FsPort {
 
   async readTrash(trashName: string): Promise<string> {
     return this.get(this.trash, trashName).text;
+  }
+
+  async createInTrash(trashName: string, text: string): Promise<void> {
+    if (this.trash.has(this.key(trashName))) throw new FileExistsError(trashName);
+    this.trash.set(this.key(trashName), { name: trashName, text, mtime: this.tick() });
   }
 
   async moveToTrash(name: string, trashName: string): Promise<void> {

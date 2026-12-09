@@ -43,6 +43,16 @@ export interface SearchHit {
   snippet: string;
 }
 
+/** A note put back from the trash. */
+export interface RestoredNote extends NoteSummary {
+  /**
+   * Set when the note could not go back into its folder and went into the root:
+   * `gone` = that folder no longer exists (`folder` names it, `''` if only its hash was known),
+   * `unknown` = the folder could not be read from the trash (sidecar missing or invalid).
+   */
+  folderFallback?: { reason: 'gone' | 'unknown'; folder: string };
+}
+
 export interface TrashEntry {
   trashName: string;
   title: string;
@@ -177,10 +187,9 @@ export interface NotesApi {
   readTrash(trashName: string): Promise<string>;
   /**
    * Puts a trashed note back into the folder it was deleted from, or into the
-   * root if that folder is gone (compare the folder of the returned `fileName`
-   * with the one in `trashName`, see `parseTrashName`).
+   * root if that folder is gone or unknown (then `folderFallback` says why).
    */
-  restoreFromTrash(trashName: string): Promise<NoteSummary>;
+  restoreFromTrash(trashName: string): Promise<RestoredNote>;
   deleteFromTrash(trashName: string): Promise<void>;
 
   /** Stores an image in `assets/` and returns the relative path for Markdown. */

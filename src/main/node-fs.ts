@@ -41,8 +41,6 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 export class NodeFs implements FsPort {
   /** Absolute paths of the folders the last `list()` scanned (for the watcher on Linux). */
   scannedDirs: string[] = [];
-  /** Relative paths of the folders the last `list()` scanned, without the root. */
-  private scannedFolders: string[] = [];
 
   constructor(readonly root: string) {}
 
@@ -92,7 +90,6 @@ export class NodeFs implements FsPort {
     // a link, or a link loop) is scanned only once.
     const visited = new Set<string>();
     const dirs: string[] = [];
-    const folders: string[] = [];
     const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
       let real: string;
       try {
@@ -104,7 +101,6 @@ export class NodeFs implements FsPort {
       if (visited.has(real)) return;
       visited.add(real);
       dirs.push(dir);
-      if (rel) folders.push(rel);
       let entries: import('node:fs').Dirent[];
       try {
         entries = await fsp.readdir(dir, { withFileTypes: true });
@@ -136,13 +132,36 @@ export class NodeFs implements FsPort {
     };
     await walk(this.root, '', 0);
     this.scannedDirs = dirs;
-    this.scannedFolders = folders;
     return result;
   }
 
+  /**
+   * Real folders only: links are not followed. A hashed trash entry only ever
+   * stands for a folder whose path had no link in it (a note in a linked
+   * folder is restored into the root, a note link keeps a long folder in a
+   * sidecar instead of a hash), so this finds it again however the
+   * note scan, which follows links and visits each folder once, went.
+   * Without links there are no loops; the depth limit bounds the walk.
+   */
   async listFolders(): Promise<string[]> {
-    await this.list();
-    return [...this.scannedFolders];
+    const folders: string[] = [];
+    const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true });
+      } catch (err) {
+        if (depth === 0) throw err;
+        return; // An unreadable subfolder does not stop the walk.
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || depth >= MAX_FOLDER_DEPTH || isSkippedDir(entry.name, depth)) continue;
+        const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+        folders.push(childRel);
+        await walk(path.join(dir, entry.name), childRel, depth + 1);
+      }
+    };
+    await walk(this.root, '', 0);
+    return folders;
   }
 
   async read(name: string): Promise<string> {
@@ -274,6 +293,17 @@ export class NodeFs implements FsPort {
 
   async readTrash(trashName: string): Promise<string> {
     return fsp.readFile(this.resolveIn(TRASH_DIR, trashName), 'utf8');
+  }
+
+  async createInTrash(trashName: string, text: string): Promise<void> {
+    await fsp.mkdir(path.join(this.root, TRASH_DIR), { recursive: true });
+    try {
+      // "wx": fails if the file exists. Never overwrite.
+      await fsp.writeFile(this.resolveIn(TRASH_DIR, trashName), text, { encoding: 'utf8', flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new FileExistsError(trashName);
+      throw err;
+    }
   }
 
   async moveToTrash(name: string, trashName: string): Promise<void> {
