@@ -140,6 +140,101 @@ test('creating and trashing notes update the counts; an emptied folder falls bac
   await expect(page.locator('#notesTitle')).toHaveText('Notizen');
 });
 
+async function removeOutsideFolder(page: Page, path: string) {
+  await page.evaluate((p) => (window as unknown as { __mdnotesRemoveFolder: (folder: string) => Promise<void> }).__mdnotesRemoveFolder(p), path);
+}
+
+test('a new note in a folder view is created in that folder and the view stays', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'projekte');
+  await page.locator('#newNoteButton').click();
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator('#notesTitle')).toHaveText('projekte');
+  await expect(folder(page, 'projekte')).toHaveJSProperty('navigated', true);
+  await expect(folder(page, 'projekte')).toHaveJSProperty('additionalText', '2');
+  await expect(folder(page, '')).toHaveJSProperty('additionalText', '3');
+  await expect(listItems(page)).toHaveCount(2);
+  await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^projekte\/neue-notiz--[0-9a-z]{6}\.md$/);
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+});
+
+test('a new note in a nested folder view is created in the nested folder', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'projekte');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#notesTitle')).toHaveText('2026');
+  await page.locator('#newNoteButton').click();
+  await expect(editor(page)).toBeFocused();
+  await expect(folder(page, 'projekte/2026')).toHaveJSProperty('additionalText', '2');
+  await expect(folder(page, 'projekte')).toHaveJSProperty('additionalText', '1');
+  await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^projekte\/2026\/neue-notiz--[0-9a-z]{6}\.md$/);
+});
+
+test('a new note in all notes is created in the root', async ({ page }) => {
+  await addNestedNotes(page);
+  await page.locator('#newNoteButton').click();
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator('#allNotesItem')).toHaveJSProperty('navigated', true);
+  await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^neue-notiz--[0-9a-z]{6}\.md$/);
+  await expect(folder(page, '')).toHaveJSProperty('additionalText', '4');
+});
+
+test('trashing a note and restoring it puts it back into its folder', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'archiv');
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(folder(page, 'archiv')).toHaveCount(0);
+
+  // Undo.
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(folder(page, 'archiv')).toHaveJSProperty('additionalText', '1');
+  await expect(listItems(page).filter({ hasText: 'Alte Notiz' })).toHaveAttribute('tooltip', 'archiv/alt.md');
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+
+  // From the trash view.
+  await page.locator('#deleteButton').click();
+  await expect(folder(page, 'archiv')).toHaveCount(0);
+  await page.locator('#trashItem').click();
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#restoreButton').click();
+  await expect(folder(page, 'archiv')).toHaveJSProperty('additionalText', '1');
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+  await page.locator('#allNotesItem').click();
+  await expect(listItems(page).filter({ hasText: 'Alte Notiz' })).toHaveAttribute('tooltip', 'archiv/alt.md');
+});
+
+test('restoring a note whose folder is gone puts it into the root with a notice, from the undo strip', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'archiv');
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await removeOutsideFolder(page, 'archiv');
+
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Der Ordner „archiv“ existiert nicht mehr');
+  await expect(listItems(page).filter({ hasText: 'Alte Notiz' })).toHaveAttribute('tooltip', 'alt.md');
+  await expect(folder(page, 'archiv')).toHaveCount(0);
+});
+
+test('restoring a note whose folder is gone puts it into the root with a notice, from the trash view', async ({ page }) => {
+  await addNestedNotes(page);
+  await choose(page, 'archiv');
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await removeOutsideFolder(page, 'archiv');
+
+  await page.locator('#trashItem').click();
+  await listItems(page).filter({ hasText: 'Alte Notiz' }).click();
+  await page.locator('#restoreButton').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Der Ordner „archiv“ existiert nicht mehr');
+  await page.locator('#allNotesItem').click();
+  await expect(listItems(page).filter({ hasText: 'Alte Notiz' })).toHaveAttribute('tooltip', 'alt.md');
+  await expect(folder(page, 'archiv')).toHaveCount(0);
+});
+
 test('the tree disappears when the last nested note is gone', async ({ page }) => {
   await addOutsideFile(page, 'archiv/alt.md', '# Alte Notiz\n\nErledigt');
   await expect(section(page)).toBeVisible();

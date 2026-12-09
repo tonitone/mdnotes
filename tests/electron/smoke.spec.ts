@@ -318,6 +318,53 @@ test('asks before moving a link or a note in a linked folder to the trash, and k
   expect(await readdir(path.join(outside, 'ordner'))).toEqual([]);
 });
 
+test('creates notes in a nested folder, refuses bad folders and restores from the trash into the folder', async () => {
+  await mkdir(path.join(workspace, 'projekte', '2026'), { recursive: true });
+  // Through the real IPC: the main process validates the folder.
+  const created = await page.evaluate(async () => {
+    const api = (window as unknown as { notesApi: import('../../src/shared/api').NotesApi }).notesApi;
+    const nested = await api.createNote('projekte/2026');
+    const missing = await api.createNote('gibts-nicht');
+    const refused: string[] = [];
+    for (const folder of ['..', '../x', '/etc', 'a\\b', '.git', 'projekte/.hidden', 'assets']) {
+      refused.push(await api.createNote(folder).then(() => 'created', () => 'refused'));
+    }
+    return { nested: { id: nested.id, fileName: nested.fileName }, missing: missing.fileName, refused };
+  });
+  expect(created.nested.fileName).toMatch(/^projekte\/2026\/neue-notiz--[0-9a-z]{6}\.md$/);
+  expect(await readFile(path.join(workspace, ...created.nested.fileName.split('/')), 'utf8')).toContain(`id: ${created.nested.id}`);
+  // A folder that does not exist: the note goes into the root and the folder is not created.
+  expect(created.missing).toMatch(/^neue-notiz--[0-9a-z]{6}\.md$/);
+  expect((await readdir(workspace)).includes('gibts-nicht')).toBe(false);
+  expect(created.refused).toEqual(Array(7).fill('refused'));
+
+  // Trash and restore: the folder is part of the trash entry's name, so it survives a restart.
+  const trash = path.join(workspace, '.trash');
+  const roundTrip = async (id: string) =>
+    page.evaluate(async (noteId) => {
+      const api = (window as unknown as { notesApi: import('../../src/shared/api').NotesApi }).notesApi;
+      const trashName = await api.trashNote(noteId);
+      return { trashName, restored: await api.restoreFromTrash(trashName).then((n) => ({ id: n.id, fileName: n.fileName })) };
+    }, id);
+  const first = await roundTrip(created.nested.id);
+  expect(first.trashName).toMatch(/^\d{13}@projekte%2F2026--neue-notiz--[0-9a-z]{6}\.md$/);
+  expect(first.restored.fileName).toBe(created.nested.fileName);
+  expect((await readdir(trash)).includes(first.trashName)).toBe(false);
+
+  // The folder is gone when the note comes back: it lands in the root and the folder is not recreated.
+  const trashName = await page.evaluate(async (noteId) => {
+    const api = (window as unknown as { notesApi: import('../../src/shared/api').NotesApi }).notesApi;
+    return api.trashNote(noteId);
+  }, first.restored.id);
+  await rm(path.join(workspace, 'projekte', '2026'), { recursive: true, force: true });
+  const restored = await page.evaluate(async (name) => {
+    const api = (window as unknown as { notesApi: import('../../src/shared/api').NotesApi }).notesApi;
+    return (await api.restoreFromTrash(name)).fileName;
+  }, trashName);
+  expect(restored).toMatch(/^neue-notiz--[0-9a-z]{6}\.md$/);
+  expect((await readdir(path.join(workspace, 'projekte'))).includes('2026')).toBe(false);
+});
+
 test('reports no Content Security Policy violations', async () => {
   // Open the appearance menu as well, so its styles are applied once.
   await page.locator('#themeItem').click();

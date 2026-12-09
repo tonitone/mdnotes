@@ -103,14 +103,14 @@ for (const backend of backends) {
       assert.ok(two.fileName.startsWith('b/gleich--'));
     });
 
-    it('trashes a nested note and restores it into the root', async () => {
+    it('trashes a nested note and restores it into its folder', async () => {
       await b.put('projekte/plan.md', `---\nid: ${ID_A}\nlabels: []\ncreated: 2026-01-01T00:00:00.000Z\n---\n# Plan`);
       await store.scan();
       const trashName = await store.trash(ID_A, new Date(1_700_000_000_000));
-      assert.equal(trashName, '1700000000000--plan.md');
+      assert.equal(trashName, '1700000000000@projekte--plan.md');
       assert.ok(!(await b.fs.exists('projekte/plan.md')));
       const restored = await store.restore(trashName);
-      assert.equal(restored.fileName, 'plan.md');
+      assert.equal(restored.fileName, 'projekte/plan.md');
       assert.equal(restored.id, ID_A);
     });
 
@@ -241,10 +241,12 @@ describe('NodeFs with subfolders and links', () => {
     assert.ok((await lstat(path.join(root, '.trash', trashName))).isSymbolicLink());
     assert.match(await readFile(target, 'utf8'), /# Umbenannt/, 'target untouched by trash');
 
+    // The link goes back into its folder, and still points to the same target.
     const restored = await store.restore(trashName);
-    const restoredPath = path.join(root, restored.fileName);
+    assert.equal(path.posix.dirname(restored.fileName), 'sub');
+    const restoredPath = path.join(root, ...restored.fileName.split('/'));
     assert.ok((await lstat(restoredPath)).isSymbolicLink());
-    assert.equal(path.resolve(root, await readlink(restoredPath)), target);
+    assert.equal(path.resolve(path.dirname(restoredPath), await readlink(restoredPath)), target);
 
     await store.trash(ID_A, new Date(), 'link');
     const [entry] = await store.listTrash();
