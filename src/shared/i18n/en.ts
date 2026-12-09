@@ -211,6 +211,8 @@ export const en: Messages = {
   'notice.recovery': 'Found unsaved changes to “{title}” ({time}), probably after a crash.',
   'notice.recover': 'Restore',
   'notice.discard': 'Discard',
+  'notice.folderGoneCreate': 'The folder “{folder}” no longer exists. The note was created in the workspace folder.',
+  'notice.folderGoneRestore': 'The folder “{folder}” no longer exists. The note was restored to the workspace folder.',
 
   'label.renameTitle': 'Rename label',
   'label.newName': 'New name',

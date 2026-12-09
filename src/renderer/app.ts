@@ -22,6 +22,7 @@ import { EditorView } from '@codemirror/view';
 import { extractOutline, type OutlineEntry } from '../shared/markdown/outline';
 import { countText } from '../shared/markdown/count';
 import { linksTo } from '../shared/wikilinks';
+import { parseTrashName } from '../shared/trash-name';
 import { folderOf } from '../shared/workspace-path';
 import { ancestorsOf, buildFolderTree, findFolder, type FolderNode } from '../shared/folder-tree';
 import { isShortcutsDialogOpen, openShortcutsDialog } from './shortcuts-dialog';
@@ -1228,13 +1229,18 @@ export class App {
   private async newNote(): Promise<void> {
     await this.flush();
     try {
-      const doc = await this.api.createNote();
+      // In a folder view the note is created in that folder, otherwise in the root.
+      const folder = this.view.kind === 'folder' ? this.view.folder : '';
+      const doc = await this.api.createNote(folder);
+      // The folder may have been deleted outside the app meanwhile: the note then lies in the root.
+      const folderGone = folderOf(doc.fileName) !== folder;
       this.notes.unshift(doc);
       this.els.searchInput.value = '';
       this.query = '';
       this.searchHits = null;
-      // New notes are created in the root, so the view switches to all notes; the counts change in any case.
-      this.view = { kind: 'all' };
+      // The folder view stays, so the new note is listed where it was created; every other view
+      // (or a vanished folder) switches to all notes, which lists the root. The counts change in any case.
+      if (this.view.kind !== 'folder' || folderGone) this.view = { kind: 'all' };
       this.renderLibrary();
       this.closeEditor();
       this.currentId = doc.id;
@@ -1247,6 +1253,7 @@ export class App {
       if (this.viewMode === 'preview') this.setViewMode('edit');
       this.showView('editor');
       this.setLayout('ThreeColumnsEndExpanded');
+      if (folderGone) this.showNotice('Information', t('notice.folderGoneCreate', { folder }));
       this.editor?.focus();
     } catch (err) {
       this.showError(t('error.createNote'), err);
@@ -1500,6 +1507,7 @@ export class App {
       await this.setView({ kind: 'all' });
       announce(t('announce.restored', { title: summary.title }));
       await this.openNote(summary.id);
+      this.noticeIfFolderGone(trashName, summary);
     } catch (err) {
       this.showError(t('error.restore'), err);
     }
@@ -1533,9 +1541,16 @@ export class App {
       this.renderLibrary();
       this.renderList();
       announce(t('announce.restored', { title: summary.title }));
+      this.noticeIfFolderGone(name, summary);
     } catch (err) {
       this.showError(t('error.restore'), err);
     }
+  }
+
+  /** Tells the user when a restored note could not go back to its folder because that folder is gone. */
+  private noticeIfFolderGone(trashName: string, restored: NoteSummary): void {
+    const folder = parseTrashName(trashName)?.folder ?? '';
+    if (folder && folderOf(restored.fileName) !== folder) this.showNotice('Information', t('notice.folderGoneRestore', { folder }));
   }
 
   private async deleteCurrentTrashForever(): Promise<void> {

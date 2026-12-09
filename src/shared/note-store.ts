@@ -13,7 +13,8 @@ import {
   untitled,
   type NoteMeta,
 } from './note';
-import { baseName, folderOf, isNotePath, joinPath } from './workspace-path';
+import { parseTrashName, trashNameFor } from './trash-name';
+import { baseName, folderOf, isNotePath, isNoteFolder, joinPath } from './workspace-path';
 
 interface Entry {
   fileName: string;
@@ -82,11 +83,6 @@ function makeSnippet(body: string, term: string): string {
   const start = Math.max(0, at - 40);
   const end = Math.min(plain.length, at + term.length + 80);
   return `${start > 0 ? '…' : ''}${plain.slice(start, end).trim()}${end < plain.length ? '…' : ''}`;
-}
-
-function parseTrashName(trashName: string): { trashedAt: number; fileName: string } | null {
-  const m = /^(\d{10,})--(.+\.md)$/i.exec(trashName);
-  return m ? { trashedAt: Number(m[1]), fileName: m[2] } : null;
 }
 
 /**
@@ -303,12 +299,20 @@ export class NoteStore {
     throw new Error('Could not find a free file name.');
   }
 
-  create(now: Date = new Date()): Promise<NoteDoc> {
+  /**
+   * Creates an empty note. `folder` is workspace-relative (`''` = root). A
+   * malformed folder is refused; a well-formed folder that does not exist
+   * (e.g. deleted outside the app) puts the note into the root instead, so
+   * the caller can tell from `fileName`. Folders are never created here.
+   */
+  create(now: Date = new Date(), folder = ''): Promise<NoteDoc> {
     return this.serial(async () => {
+      if (!isNoteFolder(folder)) throw new Error('Invalid folder.');
+      if (folder && !(await this.fs.folderExists(folder))) folder = '';
       const id = newId(now.getTime());
       const meta: NoteMeta = { id, labels: [], created: now.toISOString() };
       const text = serializeNote(meta, '');
-      const fileName = await this.createFile(fileNameFor(untitled(), id), text);
+      const fileName = await this.createFile(joinPath(folder, fileNameFor(untitled(), id)), text);
       this.entries.set(id, {
         fileName,
         meta,
@@ -544,8 +548,10 @@ export class NoteStore {
       const e = this.entry(id);
       const kind = await this.fs.linkKind(e.fileName);
       if (kind !== confirmed) throw new LinkNotConfirmedError(e.fileName, kind);
-      // The trash is flat: the folder is not kept, restore puts the note into the root.
-      const trashName = `${now.getTime()}--${baseName(e.fileName)}`;
+      // The folder is part of the trash name, so restore can put the note back. A real file from
+      // a linked folder leaves that folder, so it is not remembered (it restores as a plain file in the root).
+      const folder = kind === 'linkedFolder' ? '' : folderOf(e.fileName);
+      const trashName = trashNameFor(now.getTime(), baseName(e.fileName), folder);
       await this.fs.moveToTrash(e.fileName, trashName);
       this.entries.delete(id);
       return trashName;
@@ -575,11 +581,17 @@ export class NoteStore {
     return this.serial(async () => parseNote(await this.fs.readTrash(trashName)).body);
   }
 
+  /**
+   * Puts a note back into the folder it was trashed from. If that folder is
+   * gone it goes into the root; the folder is never recreated and an existing
+   * file is never replaced (a counter is appended instead).
+   */
   restore(trashName: string): Promise<NoteSummary> {
     return this.serial(async () => {
       const info = parseTrashName(trashName);
       if (!info) throw new Error(`Not a trash entry: ${trashName}`);
-      const target = await this.uniqueName(info.fileName);
+      const folder = info.folder && (await this.fs.folderExists(info.folder)) ? info.folder : '';
+      const target = await this.uniqueName(joinPath(folder, info.fileName));
       await this.fs.restoreFromTrash(trashName, target);
       const { id, entry } = await this.load(target, await this.fs.read(target));
       if (entry.idPending) await this.write(id, entry);

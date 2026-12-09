@@ -221,6 +221,8 @@ export const de = {
   'notice.recovery': 'Ungespeicherte Änderungen an „{title}“ gefunden ({time}), vermutlich nach einem Absturz.',
   'notice.recover': 'Wiederherstellen',
   'notice.discard': 'Verwerfen',
+  'notice.folderGoneCreate': 'Der Ordner „{folder}“ existiert nicht mehr. Die Notiz wurde im Workspace-Ordner angelegt.',
+  'notice.folderGoneRestore': 'Der Ordner „{folder}“ existiert nicht mehr. Die Notiz wurde im Workspace-Ordner wiederhergestellt.',
 
   'label.renameTitle': 'Label umbenennen',
   'label.newName': 'Neuer Name',

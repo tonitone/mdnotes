@@ -131,7 +131,12 @@ export interface NotesApi {
   chooseWorkspace(): Promise<string | null>;
   listNotes(): Promise<NoteSummary[]>;
   readNote(id: string): Promise<NoteDoc>;
-  createNote(): Promise<NoteDoc>;
+  /**
+   * Creates an empty note in `folder` (workspace-relative, `/`; `''` or missing = root).
+   * A folder that no longer exists puts the note into the root instead, so compare
+   * the folder of the returned `fileName` with the one asked for. Folders are never created.
+   */
+  createNote(folder?: string): Promise<NoteDoc>;
   /** Copies a note (body, labels) into a new, unpinned note and returns it. */
   duplicateNote(id: string): Promise<NoteDoc>;
   /** Saves the content without renaming the file. */
@@ -154,6 +159,11 @@ export interface NotesApi {
   trashNote(id: string, confirmed?: LinkKind): Promise<string>;
   listTrash(): Promise<TrashEntry[]>;
   readTrash(trashName: string): Promise<string>;
+  /**
+   * Puts a trashed note back into the folder it was deleted from, or into the
+   * root if that folder is gone (compare the folder of the returned `fileName`
+   * with the one in `trashName`, see `parseTrashName`).
+   */
   restoreFromTrash(trashName: string): Promise<NoteSummary>;
   deleteFromTrash(trashName: string): Promise<void>;
 

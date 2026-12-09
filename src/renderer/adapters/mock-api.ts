@@ -213,7 +213,7 @@ export async function createMockApi(): Promise<NotesApi> {
     chooseWorkspace: async () => workspaceName,
     listNotes: async () => store.summaries(),
     readNote: async (id) => store.read(id),
-    createNote: () => store.create(),
+    createNote: (folder) => store.create(new Date(), folder ?? ''),
     duplicateNote: (id) => store.duplicate(id),
     saveNote: (id, body) => store.save(id, body),
     finalizeNote: (id) => store.finalize(id),

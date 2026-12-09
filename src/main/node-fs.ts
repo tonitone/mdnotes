@@ -147,6 +147,16 @@ export class NodeFs implements FsPort {
     return this.pathExists(this.resolve(name));
   }
 
+  async folderExists(folder: string): Promise<boolean> {
+    try {
+      return (await fsp.stat(this.resolve(folder))).isDirectory();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+      throw err;
+    }
+  }
+
   async create(name: string, text: string): Promise<void> {
     try {
       // "wx": fails if the file exists. Never overwrite.

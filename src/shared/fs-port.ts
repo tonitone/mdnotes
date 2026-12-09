@@ -30,6 +30,11 @@ export interface FsPort {
   /** Last modification in milliseconds. */
   mtime(name: string): Promise<number>;
   exists(name: string): Promise<boolean>;
+  /**
+   * Whether a folder exists in the workspace (`folder` is a relative path,
+   * never the root). Empty folders count, like on a real file system.
+   */
+  folderExists(folder: string): Promise<boolean>;
   /** Creates a new file and fails if it exists (error code EEXIST). */
   create(name: string, text: string): Promise<void>;
   /** Replaces the content atomically: write a temp file, then rename. */
@@ -83,6 +88,8 @@ interface MemoryFile {
  */
 export class MemoryFs implements FsPort {
   private files = new Map<string, MemoryFile>();
+  /** Folders ever created. Like on a real file system they stay when their last note leaves. */
+  private dirs = new Set<string>();
   private trash = new Map<string, MemoryFile>();
   private assets = new Map<string, Uint8Array>();
   private history = new Map<string, Map<string, string>>();
@@ -98,6 +105,12 @@ export class MemoryFs implements FsPort {
   private check(name: string): string {
     if (!isValidRelativePath(name)) throw new Error(`Invalid file name: ${name}`);
     return name;
+  }
+
+  /** Remembers the folders above a file, as a real file system would have them. */
+  private addDirs(name: string): void {
+    const parts = name.split('/').slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) this.dirs.add(this.key(parts.slice(0, i).join('/')));
   }
 
   private tick(): number {
@@ -127,15 +140,22 @@ export class MemoryFs implements FsPort {
     return this.files.has(this.key(name));
   }
 
+  async folderExists(folder: string): Promise<boolean> {
+    this.check(folder);
+    return this.dirs.has(this.key(folder));
+  }
+
   async create(name: string, text: string): Promise<void> {
     this.check(name);
     if (this.files.has(this.key(name))) throw new FileExistsError(name);
+    this.addDirs(name);
     this.files.set(this.key(name), { name, text, mtime: this.tick() });
   }
 
   async writeAtomic(name: string, text: string): Promise<void> {
     this.check(name);
     const existing = this.files.get(this.key(name));
+    this.addDirs(name);
     this.files.set(this.key(name), { name: existing?.name ?? name, text, mtime: this.tick() });
   }
 
@@ -145,6 +165,7 @@ export class MemoryFs implements FsPort {
     const sameFile = this.key(from) === this.key(to);
     if (!sameFile && this.files.has(this.key(to))) throw new FileExistsError(to);
     this.files.delete(this.key(from));
+    this.addDirs(to);
     this.files.set(this.key(to), { ...f, name: to });
   }
 
@@ -172,6 +193,7 @@ export class MemoryFs implements FsPort {
     const f = this.get(this.trash, trashName);
     if (this.files.has(this.key(name))) throw new FileExistsError(name);
     this.trash.delete(this.key(trashName));
+    this.addDirs(name);
     // The trash is flat: a link stays a link, a file from a linked folder comes back as a plain file.
     this.files.set(this.key(name), { ...f, name, mtime: this.tick(), link: f.link === 'link' ? 'link' : undefined });
   }
@@ -221,11 +243,19 @@ export class MemoryFs implements FsPort {
   putExternal(name: string, text: string, mtime = this.tick(), link?: LinkKind): void {
     // Without `link`, an existing file keeps its kind (an outside edit does not change it).
     const kind = link ?? this.files.get(this.key(name))?.link;
+    this.addDirs(name);
     this.files.set(this.key(name), { name, text, mtime, ...(kind && kind !== 'none' ? { link: kind } : {}) });
   }
 
   /** Tests only: remove a file as if it was deleted outside the app. */
   removeExternal(name: string): void {
     this.files.delete(this.key(name));
+  }
+
+  /** Tests only: remove a folder with everything in it as if it was deleted outside the app. */
+  removeExternalFolder(folder: string): void {
+    const prefix = this.key(folder);
+    for (const key of [...this.files.keys()]) if (key.startsWith(`${prefix}/`)) this.files.delete(key);
+    for (const key of [...this.dirs]) if (key === prefix || key.startsWith(`${prefix}/`)) this.dirs.delete(key);
   }
 }
