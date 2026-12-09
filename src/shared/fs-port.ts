@@ -1,4 +1,4 @@
-import { isScannedPath, isValidRelativePath } from './workspace-path';
+import { folderOf, isScannedPath, isValidRelativePath } from './workspace-path';
 
 /**
  * How a note is reached in the workspace: as a plain file, as a symbolic link
@@ -107,6 +107,14 @@ export class MemoryFs implements FsPort {
     return name;
   }
 
+  /** Like a real file system: writing into a folder that does not exist fails with ENOENT, nothing creates the folder. */
+  private requireFolder(name: string): void {
+    const folder = folderOf(name);
+    if (folder && !this.dirs.has(this.key(folder))) {
+      throw Object.assign(new Error(`ENOENT: no such folder: ${folder}`), { code: 'ENOENT' });
+    }
+  }
+
   /** Remembers the folders above a file, as a real file system would have them. */
   private addDirs(name: string): void {
     const parts = name.split('/').slice(0, -1);
@@ -147,15 +155,15 @@ export class MemoryFs implements FsPort {
 
   async create(name: string, text: string): Promise<void> {
     this.check(name);
+    this.requireFolder(name);
     if (this.files.has(this.key(name))) throw new FileExistsError(name);
-    this.addDirs(name);
     this.files.set(this.key(name), { name, text, mtime: this.tick() });
   }
 
   async writeAtomic(name: string, text: string): Promise<void> {
     this.check(name);
+    this.requireFolder(name);
     const existing = this.files.get(this.key(name));
-    this.addDirs(name);
     this.files.set(this.key(name), { name: existing?.name ?? name, text, mtime: this.tick() });
   }
 
@@ -164,8 +172,8 @@ export class MemoryFs implements FsPort {
     const f = this.get(this.files, from);
     const sameFile = this.key(from) === this.key(to);
     if (!sameFile && this.files.has(this.key(to))) throw new FileExistsError(to);
+    this.requireFolder(to);
     this.files.delete(this.key(from));
-    this.addDirs(to);
     this.files.set(this.key(to), { ...f, name: to });
   }
 
@@ -191,9 +199,9 @@ export class MemoryFs implements FsPort {
   async restoreFromTrash(trashName: string, name: string): Promise<void> {
     this.check(name);
     const f = this.get(this.trash, trashName);
+    this.requireFolder(name);
     if (this.files.has(this.key(name))) throw new FileExistsError(name);
     this.trash.delete(this.key(trashName));
-    this.addDirs(name);
     // The trash is flat: a link stays a link, a file from a linked folder comes back as a plain file.
     this.files.set(this.key(name), { ...f, name, mtime: this.tick(), link: f.link === 'link' ? 'link' : undefined });
   }
