@@ -41,8 +41,6 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 export class NodeFs implements FsPort {
   /** Absolute paths of the folders the last `list()` scanned (for the watcher on Linux). */
   scannedDirs: string[] = [];
-  /** Relative paths of the folders the last `list()` scanned, without the root. */
-  private scannedFolders: string[] = [];
   /** Every path that reaches a scanned folder, links included (see `listFolders()`). */
   private folderPaths: string[] = [];
 
@@ -146,7 +144,6 @@ export class NodeFs implements FsPort {
     };
     await walk(this.root, '', 0);
     this.scannedDirs = dirs;
-    this.scannedFolders = folders;
     this.folderPaths = expandAliases(folders, aliases);
     return result;
   }
