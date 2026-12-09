@@ -8,7 +8,8 @@ The detailed feature list. The README has the short version.
   Symbolic links to notes or folders are followed, also outside the workspace; saving keeps the link.
   Moving a link to the trash asks first ("No" is focused) and moves only the link, never its target; a note in a
   linked folder asks too, and "Yes" moves the real file out of that folder into the workspace trash.
-  New notes go into the root, renaming keeps a note in its folder, restoring from the trash puts it into the root
+  New notes go into the folder chosen in the library (the root in "All notes" and label views), renaming keeps a note in
+  its folder, restoring from the trash puts it back into its folder, or into the root with a notice if that folder is gone
 - Folder tree in the library, shown once a subfolder holds a note: choosing a folder lists the notes directly in it
   (count per folder, search within the folder, the trash stays global). "All notes" stays the recursive overview.
   Only folders that hold notes appear; creating, renaming or deleting folders is left to the file manager

@@ -17,4 +17,8 @@
 - Symbolic links are followed. Writing replaces the link's target and keeps the link; renaming,
   moving to the trash and restoring move the link, never the target. Deleting a note never deletes
   a linked file.
-- The trash is flat. A note from a subfolder comes back into the workspace root.
+- The trash is flat, but a trash entry's name carries the note's folder: `<ms>--<file>.md` for a note in the root,
+  `<ms>@<folder>--<file>.md` for a note in a subfolder, with the folder percent-encoded (`/` as `%2F`, every character
+  except letters, digits and `_.~` encoded). Restoring puts the note back into that folder. If the folder is gone, the
+  note comes back into the root; folders are never recreated and existing files are never replaced. A folder too
+  long for a file name (over 200 bytes encoded) is not remembered.
