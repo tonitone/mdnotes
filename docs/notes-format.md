@@ -24,5 +24,7 @@
   encoded folder is longer than 200 bytes, the name is `<ms>#<hash>--<file>.md` instead, where `<hash>` is the first
   12 hex characters of the SHA-256 of the folder path (with `/`). On restore the hash is compared with the folders
   that exist now: exactly one match means that folder, no match or more than one means the root, and the note is
-  never put anywhere by guess. `.trash/` is not part of workspace backups (`backup.ts` packs notes, `assets/` and
+  never put anywhere by guess. The hash adds 13 bytes to the plain name; if that would make the entry name longer than
+  255 bytes (a very long file name), the entry gets the plain root name `<ms>--<file>.md`, the note restores into the
+  root, and the app says so when the note is moved to the trash. `.trash/` is not part of workspace backups (`backup.ts` packs notes, `assets/` and
   optionally `.history/` only); a restored backup therefore has an empty trash.
