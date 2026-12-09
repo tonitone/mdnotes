@@ -1642,7 +1642,9 @@ export class App {
     if (isMoveDialogOpen()) return;
     try {
       const current = folderOf(this.notes.find((n) => n.id === id)?.fileName ?? '');
-      const root = buildFolderTree(this.notes.map((n) => n.fileName), collationLocale());
+      // Folders that are links are not offered: a note is never filed into one.
+      const targets = await this.api.moveTargets();
+      const root = buildFolderTree(targets.map((f) => `${f}/x.md`), collationLocale());
       const folder = await openMoveDialog({ root, rootName: this.workspaceName, current });
       if (folder === null || folder === current) return;
       // Pending edits are saved first, so the move starts from the latest text.
@@ -1739,6 +1741,10 @@ export class App {
     await this.runSearch();
     const id = this.currentId;
     if (!id) return;
+
+    // Moved or renamed outside the app, content unchanged: only the file name differs.
+    const moved = event.moved?.find((m) => m.id === id);
+    if (moved) this.setFileName(moved.fileName);
 
     if (event.removed.includes(id)) {
       if (this.dirty) {

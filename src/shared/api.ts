@@ -66,6 +66,11 @@ export interface NotesChangedEvent {
   removed: string[];
   /** Notes added outside the app. */
   added: string[];
+  /**
+   * Notes whose file was moved or renamed outside the app with the content unchanged (the same note, so no
+   * reload and no conflict). Only present when there is one. A moved note with changed content is in `changed`.
+   */
+  moved?: Array<{ id: string; from: string; fileName: string }>;
 }
 
 export type ExportFormat = 'markdown' | 'wiki' | 'pdf' | 'html' | 'docx';
@@ -145,6 +150,11 @@ export interface NotesApi {
    * that does not exist (folders are never created) and for a note in a linked folder.
    */
   moveNote(id: string, folder: string): Promise<NoteSummary>;
+  /**
+   * The folders a note can be moved into (workspace-relative, `/`, sorted; the root is always possible):
+   * those that hold notes, without folders that are links to somewhere else (a note is never filed into those).
+   */
+  moveTargets(): Promise<string[]>;
   /** Saves the content without renaming the file. */
   saveNote(id: string, body: string): Promise<SaveResult>;
   /** Renames the file after the current title, if needed. */

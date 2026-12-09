@@ -371,7 +371,13 @@ function registerIpc(): void {
   handle('notes:read', (id) => requireWorkspace().store.read(requireId(id)));
   handle('notes:create', (folder) => requireWorkspace().store.create(new Date(), requireFolder(folder)));
   handle('notes:duplicate', (id) => requireWorkspace().store.duplicate(requireId(id)));
-  handle('notes:move', (id, folder) => requireWorkspace().store.move(requireId(id), requireMoveFolder(folder)));
+  handle('notes:moveTargets', () => requireWorkspace().store.moveTargets());
+  handle('notes:move', async (id, folder) => {
+    const target = requireMoveFolder(folder);
+    // Never into a folder that is a link: the real file would leave the workspace.
+    if (target && (await requireWorkspace().fs.folderIsLinked(target))) throw new Error('Invalid folder.');
+    return requireWorkspace().store.move(requireId(id), target);
+  });
   handle('notes:save', (id, body) => requireWorkspace().store.save(requireId(id), requireText(body)));
   handle('notes:finalize', (id) => requireWorkspace().store.finalize(requireId(id)));
   handle('notes:setLabels', (id, labels) => requireWorkspace().store.setLabels(requireId(id), requireLabels(labels)));

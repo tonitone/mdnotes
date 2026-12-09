@@ -14,6 +14,7 @@ import {
   type NoteMeta,
 } from './note';
 import { folderForHash, parseTrashName, trashNameFor } from './trash-name';
+import { ancestorsOf } from './folder-tree';
 import { baseName, folderOf, isNotePath, isNoteFolder, joinPath } from './workspace-path';
 
 interface Entry {
@@ -194,12 +195,15 @@ export class NoteStore {
           const movedId = parseNote(text).meta.id;
           const previous = movedId ? this.entries.get(movedId) : undefined;
           if (movedId && previous && !present.has(previous.fileName) && !seen.has(movedId)) {
-            if (previous.text !== text) await this.versions.snapshot(movedId, previous.body);
+            const unchanged = previous.text === text;
+            if (!unchanged) await this.versions.snapshot(movedId, previous.body);
             this.entries.delete(movedId);
             const { id, entry } = await this.load(fileName, text, movedId);
             this.entries.set(id, entry);
             seen.add(id);
-            event.changed.push(id);
+            // Only the place changed: the open note needs a new file name, not a reload.
+            if (unchanged) (event.moved ??= []).push({ id, from: previous.fileName, fileName });
+            else event.changed.push(id);
             continue;
           }
           const { id, entry } = await this.load(fileName, text);
@@ -413,13 +417,36 @@ export class NoteStore {
       const e = this.entry(id);
       if (folder === folderOf(e.fileName)) return this.summary(id, e);
       if (folder && !(await this.fs.folderExists(folder))) throw new Error('Folder does not exist.');
-      if ((await this.fs.linkKind(e.fileName)) === 'linkedFolder') throw new Error('A note in a linked folder cannot be moved.');
+      // The real file would leave the workspace: no linked folder as target.
+      if (await this.fs.folderIsLinked(folder)) throw new Error('A linked folder cannot be a target.');
+      // Checked on the folders first: a link inside a linked folder reports `link`, but its relative target
+      // would be worked out from the wrong base.
+      if ((await this.fs.folderIsLinked(folderOf(e.fileName))) || (await this.fs.linkKind(e.fileName)) === 'linkedFolder') {
+        throw new Error('A note in a linked folder cannot be moved.');
+      }
       if (e.idPending) await this.write(id, e);
       const target = await this.uniqueName(joinPath(folder, baseName(e.fileName)));
       await this.fs.rename(e.fileName, target);
       e.fileName = target;
       e.modified = await this.fs.mtime(target);
       return this.summary(id, e);
+    });
+  }
+
+  /**
+   * The folders a note can be moved into: those that hold notes (and the ones above them), without
+   * folders that are links to somewhere else. Sorted by path; the root (`''`) is not listed.
+   */
+  moveTargets(): Promise<string[]> {
+    return this.serial(async () => {
+      const folders = new Set<string>();
+      for (const e of this.entries.values()) {
+        const folder = folderOf(e.fileName);
+        if (folder) for (const f of [...ancestorsOf(folder), folder]) if (f) folders.add(f);
+      }
+      const targets: string[] = [];
+      for (const folder of [...folders].sort()) if (!(await this.fs.folderIsLinked(folder))) targets.push(folder);
+      return targets;
     });
   }
 
