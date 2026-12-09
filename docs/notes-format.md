@@ -25,6 +25,10 @@
   12 hex characters of the SHA-256 of the folder path (with `/`). On restore the hash is compared with the folders
   that exist now: exactly one match means that folder, no match or more than one means the root, and the note is
   never put anywhere by guess. The hash adds 13 bytes to the plain name; if that would make the entry name longer than
-  255 bytes (a very long file name), the entry gets the plain root name `<ms>--<file>.md`, the note restores into the
-  root, and the app says so when the note is moved to the trash. `.trash/` is not part of workspace backups (`backup.ts` packs notes, `assets/` and
+  255 bytes (a very long file name), the entry is named `<ms>~-<file>.md` (as long as the plain name) and the folder
+  goes into a sidecar file `.trash/<ms>~<16 hex>.folder` (fixed length, the hex is from the SHA-256 of the entry name)
+  that holds the folder path as plain text. It is written before the note is moved and removed on restore, on
+  delete and by the purge (an orphaned one too). Restoring puts the note back into that folder under its full file
+  name; if the sidecar is missing or invalid, or the folder is gone, the note comes back into the root under its full
+  file name with a notice. `.trash/` is not part of workspace backups (`backup.ts` packs notes, `assets/` and
   optionally `.history/` only); a restored backup therefore has an empty trash.
