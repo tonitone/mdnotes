@@ -20,6 +20,9 @@
 - The trash is flat, but a trash entry's name carries the note's folder: `<ms>--<file>.md` for a note in the root,
   `<ms>@<folder>--<file>.md` for a note in a subfolder, with the folder percent-encoded (`/` as `%2F`, every character
   except letters, digits and `_.~` encoded). Restoring puts the note back into that folder. If the folder is gone, the
-  note comes back into the root; folders are never recreated and existing files are never replaced. A folder too
-  long for a file name (over 200 bytes encoded) is not remembered; the app then tells the user when the note
-  is moved to the trash that it will come back into the root.
+  note comes back into the root; folders are never recreated and existing files are never replaced. If the
+  encoded folder is longer than 200 bytes, the name is `<ms>#<hash>--<file>.md` instead, where `<hash>` is the first
+  12 hex characters of the SHA-256 of the folder path (with `/`). On restore the hash is compared with the folders
+  that exist now: exactly one match means that folder, no match or more than one means the root, and the note is
+  never put anywhere by guess. `.trash/` is not part of workspace backups (`backup.ts` packs notes, `assets/` and
+  optionally `.history/` only); a restored backup therefore has an empty trash.

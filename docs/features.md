@@ -10,7 +10,7 @@ The detailed feature list. The README has the short version.
   linked folder asks too, and "Yes" moves the real file out of that folder into the workspace trash.
   New notes go into the folder chosen in the library (the root in "All notes" and label views), renaming keeps a note in
   its folder, restoring from the trash puts it back into its folder, or into the root with a notice if that folder is gone
-  (a folder name too long for the trash entry is not remembered; the notice appears when the note is trashed)
+  (the trash stays out of backups, as before)
 - Folder tree in the library, shown once a subfolder holds a note: choosing a folder lists the notes directly in it
   (count per folder, search within the folder, the trash stays global). "All notes" stays the recursive overview.
   Only folders that hold notes appear; creating, renaming or deleting folders is left to the file manager
