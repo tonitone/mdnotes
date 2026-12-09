@@ -13,7 +13,7 @@ import {
   untitled,
   type NoteMeta,
 } from './note';
-import { parseTrashName, trashNameFor } from './trash-name';
+import { folderForHash, parseTrashName, trashNameFor } from './trash-name';
 import { baseName, folderOf, isNotePath, isNoteFolder, joinPath } from './workspace-path';
 
 interface Entry {
@@ -590,7 +590,7 @@ export class NoteStore {
       // The folder is part of the trash name, so restore can put the note back. A real file from
       // a linked folder leaves that folder, so it is not remembered (it restores as a plain file in the root).
       const folder = kind === 'linkedFolder' ? '' : folderOf(e.fileName);
-      const trashName = trashNameFor(now.getTime(), baseName(e.fileName), folder);
+      const trashName = await trashNameFor(now.getTime(), baseName(e.fileName), folder);
       await this.fs.moveToTrash(e.fileName, trashName);
       this.entries.delete(id);
       return trashName;
@@ -629,7 +629,10 @@ export class NoteStore {
     return this.serial(async () => {
       const info = parseTrashName(trashName);
       if (!info) throw new Error(`Not a trash entry: ${trashName}`);
-      const folder = info.folder && (await this.fs.folderExists(info.folder)) ? info.folder : '';
+      let folder = info.folder;
+      // A folder that was too long for the name is found again by its hash among the folders that exist now.
+      if (info.folderHash) folder = await folderForHash(info.folderHash, await this.fs.listFolders());
+      if (folder && !(await this.fs.folderExists(folder))) folder = '';
       const target = await this.uniqueName(joinPath(folder, info.fileName));
       await this.fs.restoreFromTrash(trashName, target);
       const { id, entry } = await this.load(target, await this.fs.read(target));

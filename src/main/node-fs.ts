@@ -41,6 +41,8 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 export class NodeFs implements FsPort {
   /** Absolute paths of the folders the last `list()` scanned (for the watcher on Linux). */
   scannedDirs: string[] = [];
+  /** Relative paths of the folders the last `list()` scanned, without the root. */
+  private scannedFolders: string[] = [];
 
   constructor(readonly root: string) {}
 
@@ -90,6 +92,7 @@ export class NodeFs implements FsPort {
     // a link, or a link loop) is scanned only once.
     const visited = new Set<string>();
     const dirs: string[] = [];
+    const folders: string[] = [];
     const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
       let real: string;
       try {
@@ -101,6 +104,7 @@ export class NodeFs implements FsPort {
       if (visited.has(real)) return;
       visited.add(real);
       dirs.push(dir);
+      if (rel) folders.push(rel);
       let entries: import('node:fs').Dirent[];
       try {
         entries = await fsp.readdir(dir, { withFileTypes: true });
@@ -132,7 +136,13 @@ export class NodeFs implements FsPort {
     };
     await walk(this.root, '', 0);
     this.scannedDirs = dirs;
+    this.scannedFolders = folders;
     return result;
+  }
+
+  async listFolders(): Promise<string[]> {
+    await this.list();
+    return [...this.scannedFolders];
   }
 
   async read(name: string): Promise<string> {

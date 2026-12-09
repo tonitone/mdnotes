@@ -230,7 +230,8 @@ export const de = {
   'notice.discard': 'Verwerfen',
   'notice.folderGoneCreate': 'Der Ordner „{folder}“ existiert nicht mehr. Die Notiz wurde im Workspace-Ordner angelegt.',
   'notice.folderGoneRestore': 'Der Ordner „{folder}“ existiert nicht mehr. Die Notiz wurde im Workspace-Ordner wiederhergestellt.',
-  'notice.folderNotRemembered': 'Der Ordnername „{folder}“ ist zu lang für den Papierkorb. Beim Wiederherstellen kommt die Notiz in den Workspace-Ordner.',
+  'notice.folderGoneRestoreUnnamed': 'Der ursprüngliche Ordner der Notiz existiert nicht mehr. Die Notiz wurde im Workspace-Ordner wiederhergestellt.',
+  'notice.folderNotRemembered': 'Der Dateiname dieser Notiz ist zu lang, um ihren Ordner „{folder}“ im Papierkorb zu behalten. Beim Wiederherstellen kommt die Notiz in den Workspace-Ordner.',
 
   'label.renameTitle': 'Label umbenennen',
   'label.newName': 'Neuer Name',

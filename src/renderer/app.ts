@@ -1492,10 +1492,13 @@ export class App {
       // The live region announces; the strip with its button replaces the toast.
       announce(t('announce.trashed', { title }), { toast: false });
       this.showUndo(t('announce.trashed', { title }), trashName);
-      // A real file from a linked folder is never filed back into it. Otherwise a folder that is missing
-      // from the trash entry's name (too long) cannot be restored, so say so now, not only on restore.
+      // A real file from a linked folder is never filed back into it. Otherwise a folder that the entry name
+      // carries neither encoded nor as a hash (file name too long) cannot be restored, so say so now.
       const folder = kind === 'linkedFolder' ? '' : folderOf(fileName);
-      if (folder && !parseTrashName(trashName)?.folder) this.showNotice('Information', t('notice.folderNotRemembered', { folder }));
+      const info = parseTrashName(trashName);
+      if (folder && info && !info.folder && !info.folderHash) {
+        this.showNotice('Information', t('notice.folderNotRemembered', { folder }));
+      }
     } catch (err) {
       this.showError(t('error.trash'), err);
     }
@@ -1571,8 +1574,14 @@ export class App {
 
   /** Tells the user when a restored note could not go back to its folder because that folder is gone. */
   private noticeIfFolderGone(trashName: string, restored: NoteSummary): void {
-    const folder = parseTrashName(trashName)?.folder ?? '';
-    if (folder && folderOf(restored.fileName) !== folder) this.showNotice('Information', t('notice.folderGoneRestore', { folder }));
+    const info = parseTrashName(trashName);
+    if (!info) return;
+    // A folder too long for the entry name is known by its hash only, so the notice cannot name it.
+    if (info.folderHash) {
+      if (!folderOf(restored.fileName)) this.showNotice('Information', t('notice.folderGoneRestoreUnnamed'));
+    } else if (info.folder && folderOf(restored.fileName) !== info.folder) {
+      this.showNotice('Information', t('notice.folderGoneRestore', { folder: info.folder }));
+    }
   }
 
   private async deleteCurrentTrashForever(): Promise<void> {

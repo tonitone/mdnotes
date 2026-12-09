@@ -35,6 +35,11 @@ export interface FsPort {
    * never the root). Empty folders count, like on a real file system.
    */
   folderExists(folder: string): Promise<boolean>;
+  /**
+   * Relative paths of all existing folders in the scanned part of the workspace
+   * (the same ones `list()` walks), empty folders included, without the root.
+   */
+  listFolders(): Promise<string[]>;
   /** Creates a new file and fails if it exists (error code EEXIST). */
   create(name: string, text: string): Promise<void>;
   /** Replaces the content atomically: write a temp file, then rename. */
@@ -89,7 +94,7 @@ interface MemoryFile {
 export class MemoryFs implements FsPort {
   private files = new Map<string, MemoryFile>();
   /** Folders ever created. Like on a real file system they stay when their last note leaves. */
-  private dirs = new Set<string>();
+  private dirs = new Map<string, string>();
   private trash = new Map<string, MemoryFile>();
   private assets = new Map<string, Uint8Array>();
   private history = new Map<string, Map<string, string>>();
@@ -118,7 +123,7 @@ export class MemoryFs implements FsPort {
   /** Remembers the folders above a file, as a real file system would have them. */
   private addDirs(name: string): void {
     const parts = name.split('/').slice(0, -1);
-    for (let i = 1; i <= parts.length; i++) this.dirs.add(this.key(parts.slice(0, i).join('/')));
+    for (let i = 1; i <= parts.length; i++) this.dirs.set(this.key(parts.slice(0, i).join('/')), parts.slice(0, i).join('/'));
   }
 
   private tick(): number {
@@ -151,6 +156,10 @@ export class MemoryFs implements FsPort {
   async folderExists(folder: string): Promise<boolean> {
     this.check(folder);
     return this.dirs.has(this.key(folder));
+  }
+
+  async listFolders(): Promise<string[]> {
+    return [...this.dirs.values()].filter((folder) => isScannedPath(`${folder}/x.md`));
   }
 
   async create(name: string, text: string): Promise<void> {
@@ -264,6 +273,6 @@ export class MemoryFs implements FsPort {
   removeExternalFolder(folder: string): void {
     const prefix = this.key(folder);
     for (const key of [...this.files.keys()]) if (key.startsWith(`${prefix}/`)) this.files.delete(key);
-    for (const key of [...this.dirs]) if (key === prefix || key.startsWith(`${prefix}/`)) this.dirs.delete(key);
+    for (const key of [...this.dirs.keys()]) if (key === prefix || key.startsWith(`${prefix}/`)) this.dirs.delete(key);
   }
 }

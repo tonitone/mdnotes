@@ -163,13 +163,44 @@ test('a new note goes into the root with a notice when its folder was deleted un
   await expect(listItems(page).filter({ hasText: 'Neue Notiz' })).toHaveAttribute('tooltip', /^neue-notiz--[0-9a-z]{6}\.md$/);
 });
 
-test('trashing a note from a folder whose name is too long for the trash says it will restore into the root', async ({ page }) => {
+test('a note from a folder with a name too long for the trash entry is restored into that folder', async ({ page }) => {
   const long = '日'.repeat(25);
   await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
   await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
   await page.locator('#deleteButton').click();
-  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('zu lang für den Papierkorb');
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
   await page.locator('#undoRegion ui5-button').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toHaveCount(0);
+  await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', `${long}/lang.md`);
+
+  // From the trash view as well.
+  await page.locator('#deleteButton').click();
+  await page.locator('#trashItem').click();
+  await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
+  await page.locator('#restoreButton').click();
+  await page.locator('#allNotesItem').click();
+  await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', `${long}/lang.md`);
+});
+
+test('trashing a note whose file name is too long to keep its folder says it will restore into the root', async ({ page }) => {
+  // 230 bytes: the trash entry name has no room left for the folder or its hash.
+  const fileName = `${'n'.repeat(227)}.md`;
+  await addOutsideFile(page, `projekte/${fileName}`, '# Langer Name\n\nText');
+  await listItems(page).filter({ hasText: 'Langer Name' }).click();
+  await page.locator('#deleteButton').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Ordner „projekte“');
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(listItems(page).filter({ hasText: 'Langer Name' })).toHaveAttribute('tooltip', fileName);
+});
+
+test('a note from a long folder that is gone is restored into the root with a notice', async ({ page }) => {
+  const long = '日'.repeat(25);
+  await addOutsideFile(page, `${long}/lang.md`, '# Lange Notiz\n\nText');
+  await listItems(page).filter({ hasText: 'Lange Notiz' }).click();
+  await page.locator('#deleteButton').click();
+  await removeOutsideFolder(page, long);
+  await page.locator('#undoRegion ui5-button').click();
+  await expect(page.locator('#noticeRegion ui5-message-strip')).toContainText('Der ursprüngliche Ordner der Notiz existiert nicht mehr');
   await expect(listItems(page).filter({ hasText: 'Lange Notiz' })).toHaveAttribute('tooltip', 'lang.md');
 });
 
@@ -198,7 +229,11 @@ test('a new note in a folder view is created in that folder and the view stays',
 test('a new note in a nested folder view is created in the nested folder', async ({ page }) => {
   await addNestedNotes(page);
   await choose(page, 'projekte');
+  await expect(page.locator('#notesTitle')).toHaveText('projekte');
   await page.keyboard.press('ArrowRight');
+  // Wait for the children before moving down, as the other keyboard tests do.
+  await expect(folder(page, 'projekte')).toHaveJSProperty('expanded', true);
+  await expect(folder(page, 'projekte/2026')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('#notesTitle')).toHaveText('2026');
