@@ -21,4 +21,5 @@
   `<ms>@<folder>--<file>.md` for a note in a subfolder, with the folder percent-encoded (`/` as `%2F`, every character
   except letters, digits and `_.~` encoded). Restoring puts the note back into that folder. If the folder is gone, the
   note comes back into the root; folders are never recreated and existing files are never replaced. A folder too
-  long for a file name (over 200 bytes encoded) is not remembered.
+  long for a file name (over 200 bytes encoded) is not remembered; the app then tells the user when the note
+  is moved to the trash that it will come back into the root.
