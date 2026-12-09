@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -516,6 +516,12 @@ describe('trash entry names', () => {
     assert.equal(await trashNameFor(1_700_000_000_000, `${'n'.repeat(237)}.md`), `1700000000000--${'n'.repeat(237)}.md`);
   });
 
+  it('uses a sidecar instead of a hash when hashes are not allowed', async () => {
+    assert.equal(await trashNameFor(1_700_000_000_000, 'plan.md', LONG, false), '1700000000000~-plan.md');
+    assert.equal(await trashNameFor(1_700_000_000_000, 'plan.md', 'a/b', false), '1700000000000@a%2Fb--plan.md', 'a short folder stays in the name');
+    assert.equal(await trashNameFor(1_700_000_000_000, 'plan.md', '', false), '1700000000000--plan.md');
+  });
+
   it('names sidecars with a fixed length and reads only valid folders from them', async () => {
     const name = await trashSidecarName(`1700000000000~-${'n'.repeat(237)}.md`);
     assert.match(name, /^1700000000000~[0-9a-f]{16}\.folder$/);
@@ -622,6 +628,38 @@ describe('Trash folders with links (NodeFs)', { skip: process.platform === 'win3
     await symlink(path.join(root, 'echt'), path.join(root, 'alias'));
     await symlink(path.join(root, 'echt'), path.join(root, 'echt', 'unter', 'schleife'));
     assert.deepEqual((await new NodeFs(root).listFolders()).sort(), ['echt', 'echt/unter']);
+  });
+});
+
+describe('Trashing a note link below a long linked folder (NodeFs)', { skip: process.platform === 'win32' }, () => {
+  let base: string;
+  beforeEach(async () => {
+    base = await mkdtemp(path.join(tmpdir(), 'mdnotes-notelink-'));
+  });
+  afterEach(() => rm(base, { recursive: true, force: true }));
+
+  it('keeps the folder in a sidecar, not a hash, and restores the link into it', async () => {
+    const root = path.join(base, 'ws');
+    const outside = path.join(base, 'aussen');
+    await mkdir(path.join(outside, 'ordner'), { recursive: true });
+    await mkdir(root);
+    await writeFile(path.join(outside, 'ziel.md'), noteText(ID_A, 'Plan'));
+    await symlink(path.join(outside, 'ordner'), path.join(root, LONG));
+    await symlink(path.join(outside, 'ziel.md'), path.join(root, LONG, 'plan.md'));
+    const fs = new NodeFs(root);
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await fs.linkKind(`${LONG}/plan.md`), 'link');
+    const trashName = await store.trash(ID_A, new Date(1_700_000_000_000), 'link');
+    assert.equal(trashName, '1700000000000~-plan.md');
+    assert.equal(await fs.readTrash(await trashSidecarName(trashName)), LONG);
+    const fresh = new NoteStore(fs);
+    await fresh.scan();
+    const restored = await fresh.restore(trashName);
+    assert.equal(restored.fileName, `${LONG}/plan.md`);
+    assert.equal(restored.folderFallback, undefined);
+    assert.equal(await readlink(path.join(root, LONG, 'plan.md')), path.join(outside, 'ziel.md'));
+    assert.deepEqual(await fs.listTrash(), []);
   });
 });
 
