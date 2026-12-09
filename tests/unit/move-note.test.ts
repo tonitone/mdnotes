@@ -23,6 +23,10 @@ interface Backend {
   mkdir: (rel: string) => Promise<void>;
   /** Removes a file as another program would. */
   remove: (rel: string) => Promise<void>;
+  /** Makes `rel` a link to a folder elsewhere (a symbolic link on the real file system). */
+  link: (rel: string) => Promise<void>;
+  /** Names in the folder elsewhere that `link` points to. */
+  outsideFiles: () => Promise<string[]>;
   cleanup: () => Promise<void>;
 }
 
@@ -40,6 +44,8 @@ const backends: Array<{ name: string; setup: () => Promise<Backend> }> = [
           fs.removeExternal(`${rel}/.keep`);
         },
         remove: async (rel) => fs.removeExternal(rel),
+        link: async (rel) => fs.putLinkedFolder(rel),
+        outsideFiles: async () => [],
         cleanup: async () => {},
       };
     },
@@ -49,6 +55,7 @@ const backends: Array<{ name: string; setup: () => Promise<Backend> }> = [
     setup: async () => {
       const dir = await mkdtemp(path.join(tmpdir(), 'mdnotes-move-'));
       const fs = new NodeFs(dir);
+      const outside = await mkdtemp(path.join(tmpdir(), 'mdnotes-move-linked-'));
       return {
         fs,
         put: async (rel, text) => {
@@ -60,7 +67,15 @@ const backends: Array<{ name: string; setup: () => Promise<Backend> }> = [
           await mkdir(path.join(dir, ...rel.split('/')), { recursive: true });
         },
         remove: (rel) => rm(path.join(dir, ...rel.split('/')), { force: true }),
-        cleanup: () => rm(dir, { recursive: true, force: true }),
+        link: async (rel) => {
+          await mkdir(path.dirname(path.join(dir, ...rel.split('/'))), { recursive: true });
+          await symlink(outside, path.join(dir, ...rel.split('/')), 'dir');
+        },
+        outsideFiles: () => readdir(outside),
+        cleanup: async () => {
+          await rm(dir, { recursive: true, force: true });
+          await rm(outside, { recursive: true, force: true });
+        },
       };
     },
   },
@@ -223,13 +238,66 @@ for (const backend of backends) {
       assert.deepEqual(await store.refresh(), { changed: [], removed: [], added: [] });
     });
 
+    it('refuses a folder that is a link, or lies below one, and writes nothing there', async (t) => {
+      if (backend.name === 'NodeFs' && process.platform === 'win32') return t.skip('links need extra rights on Windows');
+      await b.put('a.md', noteText(ID_A, 'A'));
+      await b.link('verlinkt');
+      await b.fs.folderExists('verlinkt');
+      await store.scan();
+      await assert.rejects(store.move(ID_A, 'verlinkt'), /linked folder/);
+      assert.equal(await b.fs.folderIsLinked('verlinkt'), true);
+      assert.equal(await b.fs.folderIsLinked('verlinkt/tief'), true);
+      assert.equal(await b.fs.folderIsLinked(''), false);
+      assert.equal(await b.fs.folderIsLinked('anders'), false);
+      assert.equal(store.read(ID_A).fileName, 'a.md');
+      assert.equal(await b.fs.exists('a.md'), true);
+      assert.deepEqual(await b.outsideFiles(), []);
+    });
+
+    it('refuses a folder below a link', async (t) => {
+      if (backend.name === 'NodeFs' && process.platform === 'win32') return t.skip('links need extra rights on Windows');
+      await b.put('a.md', noteText(ID_A, 'A'));
+      await b.link('verlinkt');
+      await b.put('verlinkt/tief/n.md', noteText(ID_B, 'N'));
+      await store.scan();
+      await assert.rejects(store.move(ID_A, 'verlinkt/tief'), /linked folder/);
+      assert.equal(store.read(ID_A).fileName, 'a.md');
+    });
+
+    it('offers only folders that are not links as targets', async (t) => {
+      if (backend.name === 'NodeFs' && process.platform === 'win32') return t.skip('links need extra rights on Windows');
+      await b.put('a.md', noteText(ID_A, 'A'));
+      await b.put('projekte/2026/n.md', noteText(ID_B, 'N'));
+      await b.link('verlinkt');
+      await b.put('verlinkt/drin.md', '# Drin');
+      await store.scan();
+      assert.deepEqual(await store.moveTargets(), ['projekte', 'projekte/2026']);
+    });
+
+    it('refuses a note that lies in a linked folder', async (t) => {
+      if (backend.name === 'NodeFs' && process.platform === 'win32') return t.skip('links need extra rights on Windows');
+      await b.link('verlinkt');
+      await b.put('verlinkt/n.md', noteText(ID_A, 'N'));
+      await b.mkdir('ziel');
+      await store.scan();
+      await assert.rejects(store.move(ID_A, 'ziel'), /linked folder/);
+      assert.equal(store.read(ID_A).fileName, 'verlinkt/n.md');
+      assert.equal(await b.fs.exists('verlinkt/n.md'), true);
+    });
+
     it('treats a move made outside the app as the same note', async () => {
       await b.put('a.md', noteText(ID_A, 'A'));
       await store.scan();
       const text = await b.fs.read('a.md');
       await b.put('ziel/a.md', text);
       await b.remove('a.md');
-      assert.deepEqual(await store.refresh(), { changed: [ID_A], removed: [], added: [] });
+      // Only the place changed: not a content change, so the open note is neither reloaded nor in conflict.
+      assert.deepEqual(await store.refresh(), {
+        changed: [],
+        removed: [],
+        added: [],
+        moved: [{ id: ID_A, from: 'a.md', fileName: 'ziel/a.md' }],
+      });
       assert.equal(store.read(ID_A).fileName, 'ziel/a.md');
       assert.deepEqual(store.summaries().map((n) => n.id), [ID_A]);
     });
@@ -294,6 +362,22 @@ describe('Moving a note that is a symbolic link', () => {
     await store.save(ID_A, '# Ziel\n\nneu');
     assert.ok((await lstat(link)).isSymbolicLink());
     assert.match(await readFile(target, 'utf8'), /neu/);
+  });
+
+  it('refuses a link that lies in a linked folder, so its relative target is never worked out from the wrong base', { skip: !linksWork }, async () => {
+    await mkdir(path.join(outside, 'x'));
+    await writeFile(path.join(outside, 'b.md'), noteText(ID_A, 'B'));
+    await symlink(path.join(outside, 'x'), path.join(root, 'ext'), 'dir');
+    // Relative to the real folder `outside/x`, not to `root/ext`.
+    await symlink('../b.md', path.join(outside, 'x', 'a.md'));
+    await mkdir(path.join(root, 'ziel'));
+    const store = new NoteStore(fs);
+    await store.scan();
+    assert.equal(await fs.linkKind('ext/a.md'), 'link');
+    await assert.rejects(store.move(ID_A, 'ziel'), /linked folder/);
+    assert.ok((await lstat(path.join(outside, 'x', 'a.md'))).isSymbolicLink(), 'the link is still there');
+    assert.equal(await readlink(path.join(outside, 'x', 'a.md')), '../b.md');
+    assert.deepEqual(await readdir(path.join(root, 'ziel')), []);
   });
 
   it('refuses a note that lies in a linked folder, so the real file stays where it is', { skip: !linksWork }, async () => {
