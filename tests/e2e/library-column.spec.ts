@@ -93,3 +93,24 @@ test('a layout change caused by resizing does not reopen or collapse the library
   await expect(editor(page)).toBeVisible();
   await expect(page.locator('#allNotesItem')).toBeHidden();
 });
+
+// The app cancels mousedown on the separators against text selection (issue #101).
+// The arrow button in the start separator is excluded, so a click focuses it.
+test('clicking the arrow in the library separator moves the focus from the editor to the arrow', async ({ page }) => {
+  await openApp(page);
+  await listItems(page).filter({ hasText: 'Willkommen' }).first().click();
+  await editor(page).click();
+  await expect(page.locator('.cm-editor')).toHaveClass(/cm-focused/);
+
+  const arrow = page.locator('#fcl .ui5-fcl-arrow--start');
+  await expect(arrow).toBeVisible();
+  await arrow.click();
+  await expect(page.locator('#allNotesItem')).toBeHidden();
+  await expect(page.locator('.cm-editor')).not.toHaveClass(/cm-focused/);
+  await expect(arrow).toBeFocused();
+  // Keystrokes go to the arrow, not into the note.
+  const text = await editor(page).textContent();
+  await page.keyboard.type('x');
+  await expect(arrow).toBeFocused();
+  expect(await editor(page).textContent()).toBe(text);
+});

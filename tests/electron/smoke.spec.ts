@@ -400,6 +400,33 @@ test('moves a note into another folder and back; it stays open, keeps its image 
   expect(await readFile(path.join(workspace, before), 'utf8')).toBe(moved);
 });
 
+// Only the Electron build starts a text selection on the separator; headless Chrome does not.
+// The drag goes on after the middle column has reached its minimum width, where the selection began.
+test('dragging the separator between list and editor resizes the columns without selecting text', async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
+  await listItems().filter({ hasText: 'Hallo' }).click();
+  await expect(page.locator('.cm-content')).toContainText('Aufgabe');
+  const separator = page.locator('#fcl .ui5-fcl-separator-end');
+  await expect(separator).toBeVisible();
+  const editorWidth = async () => (await page.locator('.editor-column').boundingBox())!.width;
+  const before = await editorWidth();
+  const box = (await separator.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const selection = () => page.evaluate(() => String(document.getSelection()));
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 60; step++) {
+    await page.mouse.move(x - step * 5, y);
+    expect(await selection()).toBe('');
+  }
+  await page.mouse.up();
+
+  await expect.poll(editorWidth).toBeGreaterThan(before + 50);
+  expect(await selection()).toBe('');
+});
+
 test('reports no Content Security Policy violations', async () => {
   // Open the appearance menu as well, so its styles are applied once.
   await page.locator('#themeItem').click();
