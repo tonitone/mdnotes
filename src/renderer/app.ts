@@ -476,6 +476,14 @@ export class App {
       if (!narrowQuery.matches && !resized) this.libraryCollapsed = !els.fcl.startColumnVisible;
       this.updateColumnButtons();
     });
+    // Pressing a column separator must not start a text selection. UI5 cancels only the
+    // mousemove events of the drag, so Chromium still starts a selection on mousedown and
+    // keeps extending it across list and editor while the columns resize, which can block
+    // the window for seconds. The separator still gets the focus when the drag ends.
+    els.fcl.addEventListener('mousedown', (event: MouseEvent) => {
+      const onSeparator = event.composedPath().some((node) => node instanceof HTMLElement && node.classList.contains('ui5-fcl-separator'));
+      if (onSeparator) event.preventDefault();
+    });
     // A column layout chosen in a narrow window must not outlive the window size.
     narrowQuery.addEventListener('change', () => this.syncLayoutToWidth());
     this.syncLayoutToWidth();
