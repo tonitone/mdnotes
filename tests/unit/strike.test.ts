@@ -55,6 +55,52 @@ describe('single-tilde strikethrough in preview and export', () => {
   });
 });
 
+/** Source text of every strike in preview/export, rebuilt from the inline tree. */
+function struckPreview(text: string): string[] {
+  const out: string[] = [];
+  const plain = (nodes: ReturnType<typeof parseInline>): string =>
+    nodes.map((n) => ('value' in n ? n.value : 'children' in n ? plain(n.children) : '')).join('');
+  const walk = (nodes: ReturnType<typeof parseInline>) => {
+    for (const n of nodes) {
+      if (n.type === 'strike') out.push(plain(n.children));
+      if ('children' in n) walk(n.children);
+    }
+  };
+  walk(parseInline(text));
+  return out;
+}
+
+/** Strikes in the editor, reduced to their text like `struckPreview` (no tilde in these cases is literal). */
+function struckEditor(doc: string): string[] {
+  return struck(doc).map((s) => s.replace(/~/g, ''));
+}
+
+describe('editor and preview/export agree on tilde rules', () => {
+  const cases: Array<[string, string[]]> = [
+    ['~a~', ['a']],
+    ['~~a~~', ['a']],
+    ['a ~b~ c', ['b']],
+    ['~~~a~~~', []],
+    ['~~~~a~~~~', []],
+    ['a~(b)~c', []],
+    ['a ~ b ~ c', []],
+    ['~a~~', []],
+    ['~a ~b~ c~', ['a b c', 'b']],
+    ['`~a~`', []],
+    ['~5 min', []],
+  ];
+  for (const [text, expected] of cases) {
+    it(`handles ${JSON.stringify(text)}`, () => {
+      assert.deepEqual(struckEditor(text), expected, 'editor');
+      assert.deepEqual(struckPreview(text), expected, 'preview/export');
+    });
+  }
+
+  it('keeps a run of three or more tildes as literal text in preview/export', () => {
+    assert.deepEqual(parseInline('~~~a~~~'), [{ type: 'text', value: '~~~a~~~' }]);
+  });
+});
+
 describe('titles with single-tilde strikethrough', () => {
   it('strips the marks but keeps a lone tilde', () => {
     assert.equal(titleFromBody('Einkauf ~alt~ neu'), 'Einkauf alt neu');
