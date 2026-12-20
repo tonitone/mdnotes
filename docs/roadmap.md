@@ -6,15 +6,16 @@ Toni ist Product Owner und Tester: Er legt Issues an, bestimmt die Reihenfolge u
 Hintergrund und Begründungen stehen in den claude.ai Artifacts „Plan: Markdown-Editor“ (Backlog Phase 5)
 und „Plan: Design-Überarbeitung mdnotes“. Neue Issues werden auf Englisch geschrieben.
 
-## Stand (27. November 2026)
+## Stand (17. Dezember 2026)
 
-Erledigt: Phase 5.1 bis 5.4 und die Design-Überarbeitung D1 bis D7 (#14 bis #28), dazu #36 bis #39, #45, #48, #53, #54,
-#69, #74 und #77. #29 (Anhänge) schließt PR #80.
+Erledigt: Phase 5 (#17 bis #20, #23 bis #29) und die Design-Überarbeitung D1 bis D7 (#14 bis #16, #21, #22),
+dazu #32, #36 bis #39, #45, #48, #53, #54, #67, #69, #71, #74, #77, #81, #82, #86 bis #88, #92, #93, #95 und #101.
 
-**Als Nächstes, in dieser Reihenfolge:**
+Ohne Umsetzung geschlossen: #30 Mehrere Notizen in Tabs oder Fenstern (Label `wontfix`). Die App öffnet weiterhin nur ein Fenster.
 
-1. #32 Blockweises Wiederherstellen aus einer Version.
-2. #30 Mehrere Notizen gleichzeitig, als eigene Fenster (Entscheidung im Issue, keine Tabs).
+**Als Nächstes:**
+
+1. #100 Leere Ordner als Ziel beim Verschieben (Abhängigkeit #88 ist erledigt).
 
 Neue Issues ohne Label kommen danach nach Nummer dran.
 
