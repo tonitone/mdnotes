@@ -401,6 +401,7 @@ export function parseInline(s: string): Inline[] {
       ['**', 'strong'],
       ['__', 'strong'],
       ['~~', 'strike'],
+      ['~', 'strike'], // GFM also accepts a single tilde
       ['*', 'em'],
       ['_', 'em'],
     ];
@@ -410,6 +411,7 @@ export function parseInline(s: string): Inline[] {
       const after = s[i + d.length];
       if (!after || after === ' ') continue;
       if (d[0] === '_' && isWordChar(s[i - 1])) continue; // no intraword underscore emphasis
+      if (d === '~' && (after === '~' || s[i - 1] === '~')) continue; // part of a longer tilde run
       const end = findClosing(s, i + d.length, d);
       if (end === -1) continue;
       flush();

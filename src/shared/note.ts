@@ -101,6 +101,7 @@ function plainLine(line: string): string {
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '') // list item, task
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // image
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // link
+    .replace(/(^|[^~])~(?!~|\s)([^~]*?[^~\s])~(?!~)/g, '$1$2') // single-tilde strikethrough
     .replace(/(\*\*|__|~~|\*|_|`)/g, '')
     .trim();
 }
