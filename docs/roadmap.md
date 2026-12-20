@@ -8,8 +8,10 @@ und „Plan: Design-Überarbeitung mdnotes“. Neue Issues werden auf Englisch g
 
 ## Stand (17. Dezember 2026)
 
-Erledigt: Phase 5 vollständig (#17 bis #20, #23 bis #30) und die Design-Überarbeitung D1 bis D7 (#14 bis #16, #21, #22),
+Erledigt: Phase 5 (#17 bis #20, #23 bis #29) und die Design-Überarbeitung D1 bis D7 (#14 bis #16, #21, #22),
 dazu #32, #36 bis #39, #45, #48, #53, #54, #67, #69, #71, #74, #77, #81, #82, #86 bis #88, #92, #93, #95 und #101.
+
+Ohne Umsetzung geschlossen: #30 Mehrere Notizen in Tabs oder Fenstern (Label `wontfix`). Die App öffnet weiterhin nur ein Fenster.
 
 **Als Nächstes:**
 
