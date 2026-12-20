@@ -12,6 +12,7 @@ import { getLocale, t } from '../../shared/i18n';
 import { cspNonce } from './csp';
 import { linkPreview, noteLinks, type LinkHandlers } from './wikilinks';
 import { tableKeymap } from './table-commands';
+import { singleTildeStrikethrough } from './strike';
 import { attachments, type AttachmentHandlers } from './attachments';
 import { attachmentMarkdown, fileKind } from '../../shared/assets';
 import { formatCommand, formatKeymap, type FormatHooks } from './format-commands';
@@ -199,7 +200,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
     cspNonce(),
     search({ top: true }),
     highlightSelectionMatches(),
-    markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
+    markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true, extensions: [singleTildeStrikethrough] }),
     syntaxHighlighting(codeHighlight),
     assetResolver.of(options.resolveAsset),
     noteLinks(options.links),
