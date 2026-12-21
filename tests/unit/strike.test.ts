@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { GFM, parser } from '@lezer/markdown';
 import { singleTildeStrikethrough } from '../../src/renderer/editor/strike';
 import { parseInline } from '../../src/shared/markdown/parse';
-import { titleFromBody } from '../../src/shared/note';
+import { previewFromBody, titleFromBody } from '../../src/shared/note';
 
 const gfm = parser.configure([GFM, singleTildeStrikethrough]);
 
@@ -101,9 +101,35 @@ describe('editor and preview/export agree on tilde rules', () => {
   });
 });
 
-describe('titles with single-tilde strikethrough', () => {
-  it('strips the marks but keeps a lone tilde', () => {
-    assert.equal(titleFromBody('Einkauf ~alt~ neu'), 'Einkauf alt neu');
-    assert.equal(titleFromBody('Dauer ~5 min'), 'Dauer ~5 min');
+describe('titles and list previews with tilde strikethrough', () => {
+  // [line, expected plain text] for both the title and the list preview.
+  const cases: Array<[string, string]> = [
+    ['Einkauf ~alt~ neu', 'Einkauf alt neu'],
+    ['~a~', 'a'],
+    ['Dauer ~5 min', 'Dauer ~5 min'],
+    // Not a strikethrough in the editor or the export: tildes stay.
+    ['a~(b)~c', 'a~(b)~c'],
+    ['x ~~~a~~~', 'x ~~~a~~~'],
+    ['a~~(b)~~c', 'a~~(b)~~c'],
+    ['Liste ~~alt~~ neu', 'Liste alt neu'],
+    ['a \\~b~ c', 'a \\~b~ c'],
+    // A code span keeps its tildes; only the backticks go.
+    ['`~a~`', '~a~'],
+    ['Code `~a~` und ~weg~', 'Code ~a~ und weg'],
+    ['`~~a~~`', '~~a~~'],
+  ];
+
+  it('strips strike marks in titles but keeps literal tildes', () => {
+    for (const [line, plain] of cases) assert.equal(titleFromBody(line), plain, line);
+  });
+
+  it('strips strike marks in list previews but keeps literal tildes', () => {
+    for (const [line, plain] of cases) assert.equal(previewFromBody(`Titel\n${line}`), plain, line);
+  });
+
+  it('strips only marks that strike through in the editor', () => {
+    for (const [line] of cases.filter(([l]) => !l.includes('`'))) {
+      assert.equal(titleFromBody(line) !== line, struck(line).length > 0, line);
+    }
   });
 });
