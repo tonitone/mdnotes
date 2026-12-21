@@ -99,6 +99,18 @@ test('live preview hides Markdown outside the cursor line', async ({ page }) => 
   await expect(page.locator('.cm-md-task').first()).toBeVisible();
 });
 
+test('single and double tildes strike through outside the cursor line', async ({ page }) => {
+  await openApp(page);
+  await page.locator('#newNoteButton').click();
+  await editor(page).click();
+  await page.keyboard.type('Titel\n~eins~ und ~~zwei~~\nEnde');
+  const strike = page.locator('.cm-md-strike');
+  await expect(strike).toHaveCount(2);
+  // The cursor is on the last line, so the tildes are hidden.
+  await expect(strike.nth(0)).toHaveText('eins');
+  await expect(strike.nth(1)).toHaveText('zwei');
+});
+
 test('tasks can be checked by click', async ({ page }) => {
   await openApp(page);
   await listItems(page).first().click();

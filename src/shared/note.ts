@@ -7,6 +7,7 @@
  */
 
 import { t } from './i18n';
+import { codeSpanEnd, findTildeClosing } from './markdown/tilde';
 
 /** Title of a note without text, in the current language. */
 export function untitled(): string {
@@ -93,15 +94,51 @@ export function fileNameFor(title: string, id: string): string {
 
 const TITLE_MAX = 120;
 
+/**
+ * Removes the delimiters of strikethrough (`~text~` and `~~text~~`) with the
+ * same rules as the editor and the export, and keeps every other tilde: code
+ * spans, escaped tildes, runs of three or more and tildes that do not strike
+ * through stay as they are.
+ */
+function stripStrikeDelimiters(line: string): string {
+  const drop = new Set<number>();
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\') {
+      i++;
+    } else if (ch === '`') {
+      i = codeSpanEnd(line, i);
+    } else if (ch === '~') {
+      let run = 1;
+      while (line[i + run] === '~') run++;
+      if (!drop.has(i)) {
+        const end = findTildeClosing(line, i, run);
+        if (end !== -1) {
+          for (let k = 0; k < run; k++) {
+            drop.add(i + k);
+            drop.add(end + k);
+          }
+        }
+      }
+      i += run - 1;
+    }
+  }
+  if (drop.size === 0) return line;
+  let out = '';
+  for (let i = 0; i < line.length; i++) if (!drop.has(i)) out += line[i];
+  return out;
+}
+
 /** Strips Markdown markup from a single line. */
 function plainLine(line: string): string {
-  return line
+  const text = line
     .replace(/^\s{0,3}#{1,6}\s+/, '') // heading
     .replace(/^\s*>\s?/, '') // quote
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '') // list item, task
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // image
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // link
-    .replace(/(\*\*|__|~~|\*|_|`)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // link
+  return stripStrikeDelimiters(text)
+    .replace(/(\*\*|__|\*|_|`)/g, '')
     .trim();
 }
 
