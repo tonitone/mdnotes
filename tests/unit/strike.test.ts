@@ -87,6 +87,7 @@ describe('editor and preview/export agree on tilde rules', () => {
     ['~a~~', []],
     ['~a ~b~ c~', ['a b c', 'b']],
     ['`~a~`', []],
+    ['``~a~``', []],
     ['~5 min', []],
   ];
   for (const [text, expected] of cases) {
@@ -95,6 +96,15 @@ describe('editor and preview/export agree on tilde rules', () => {
       assert.deepEqual(struckPreview(text), expected, 'preview/export');
     });
   }
+
+  it('skips a code span with a multi-backtick fence when looking for the closing tilde', () => {
+    assert.deepEqual(struck('~a ``~`` b~'), ['~a ``~`` b~'], 'editor');
+    assert.deepEqual(
+      parseInline('~a ``~`` b~'),
+      [{ type: 'strike', children: [{ type: 'text', value: 'a ' }, { type: 'code', value: '~' }, { type: 'text', value: ' b' }] }],
+      'preview/export',
+    );
+  });
 
   it('keeps a run of three or more tildes as literal text in preview/export', () => {
     assert.deepEqual(parseInline('~~~a~~~'), [{ type: 'text', value: '~~~a~~~' }]);
@@ -117,6 +127,9 @@ describe('titles and list previews with tilde strikethrough', () => {
     ['`~a~`', '~a~'],
     ['Code `~a~` und ~weg~', 'Code ~a~ und weg'],
     ['`~~a~~`', '~~a~~'],
+    ['Code ``~a~`` und ~weg~', 'Code ~a~ und weg'],
+    ['``a`~b~`` ~c~', 'a~b~ c'],
+    ['Nur `` ~a~', 'Nur  a'],
   ];
 
   it('strips strike marks in titles but keeps literal tildes', () => {
