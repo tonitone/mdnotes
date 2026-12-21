@@ -45,8 +45,7 @@ export function findTildeClosing(s: string, start: number, run: number): number 
       continue;
     }
     if (s[i] === '`') {
-      const end = s.indexOf('`', i + 1);
-      if (end !== -1) i = end;
+      i = codeSpanEnd(s, i);
       continue;
     }
     if (s[i] !== '~') continue;
@@ -64,4 +63,18 @@ export function findTildeClosing(s: string, start: number, run: number): number 
     i += len - 1;
   }
   return -1;
+}
+
+/**
+ * For the backtick at `start`, returns the index of the last character of the
+ * code span it opens, or of its own backtick run if no closing run follows
+ * (the backticks are then literal). A code span opens with a run of backticks
+ * and ends at the next run of the same backticks, as in `parseInline`, so a
+ * scanner can skip it and leave the tildes inside alone.
+ */
+export function codeSpanEnd(s: string, start: number): number {
+  let run = 1;
+  while (s[start + run] === '`') run++;
+  const end = s.indexOf('`'.repeat(run), start + run);
+  return end === -1 ? start + run - 1 : end + run - 1;
 }

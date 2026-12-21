@@ -7,7 +7,7 @@
  */
 
 import { t } from './i18n';
-import { findTildeClosing } from './markdown/tilde';
+import { codeSpanEnd, findTildeClosing } from './markdown/tilde';
 
 /** Title of a note without text, in the current language. */
 export function untitled(): string {
@@ -107,8 +107,7 @@ function stripStrikeDelimiters(line: string): string {
     if (ch === '\\') {
       i++;
     } else if (ch === '`') {
-      const end = line.indexOf('`', i + 1);
-      if (end !== -1) i = end;
+      i = codeSpanEnd(line, i);
     } else if (ch === '~') {
       let run = 1;
       while (line[i + run] === '~') run++;
