@@ -52,6 +52,8 @@ describe('single-tilde strikethrough in preview and export', () => {
 
   it('keeps tildes inside code spans', () => {
     assert.deepEqual(parseInline('`~a~`'), [{ type: 'code', value: '~a~' }]);
+    assert.deepEqual(parseInline('`a ``` b`'), [{ type: 'code', value: 'a ``` b' }]);
+    assert.deepEqual(parseInline('``a`b``'), [{ type: 'code', value: 'a`b' }]);
   });
 });
 
@@ -88,6 +90,7 @@ describe('editor and preview/export agree on tilde rules', () => {
     ['~a ~b~ c~', ['a b c', 'b']],
     ['`~a~`', []],
     ['``~a~``', []],
+    ['Code `a ``` ~x~ b` und ~weg~', ['weg']],
     ['~5 min', []],
   ];
   for (const [text, expected] of cases) {
@@ -130,6 +133,7 @@ describe('titles and list previews with tilde strikethrough', () => {
     ['Code ``~a~`` und ~weg~', 'Code ~a~ und weg'],
     ['``a`~b~`` ~c~', 'a~b~ c'],
     ['Nur `` ~a~', 'Nur  a'],
+    ['Code `a ``` ~x~ b` und ~weg~', 'Code a  ~x~ b und weg'],
   ];
 
   it('strips strike marks in titles but keeps literal tildes', () => {
