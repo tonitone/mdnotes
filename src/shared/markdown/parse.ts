@@ -8,7 +8,7 @@
  */
 
 import { wikiLinksToText } from '../wikilinks';
-import { TILDE_RUN_MAX, tildeFlanking } from './tilde';
+import { findTildeClosing } from './tilde';
 
 // ---------------------------------------------------------------------------
 // AST
@@ -318,44 +318,6 @@ function findClosing(s: string, from: number, delim: string): number {
       if (delim === '_' && isWordChar(s[i + 1])) continue;
       return i;
     }
-  }
-  return -1;
-}
-
-/**
- * For the tilde run of length `run` at `start`, returns the index of the
- * matching closing run, or -1 if the run stays literal. Uses the same rules as
- * the editor (`src/renderer/editor/strike.ts`): one or two tildes, flanking
- * rules from `tildeFlanking`, a closer pairs with the nearest open run of the
- * same length, and runs of three or more never strike through.
- */
-function findTildeClosing(s: string, start: number, run: number): number {
-  if (run > TILDE_RUN_MAX) return -1;
-  if (!tildeFlanking(s[start - 1] ?? '', s[start + run] ?? '').canOpen) return -1;
-  let depth = 0;
-  for (let i = start + run; i < s.length; i++) {
-    if (s[i] === '\\') {
-      i++;
-      continue;
-    }
-    if (s[i] === '`') {
-      const end = s.indexOf('`', i + 1);
-      if (end !== -1) i = end;
-      continue;
-    }
-    if (s[i] !== '~') continue;
-    let len = 1;
-    while (s[i + len] === '~') len++;
-    if (len === run) {
-      const { canOpen, canClose } = tildeFlanking(s[i - 1] ?? '', s[i + len] ?? '');
-      if (canClose) {
-        if (depth === 0) return i;
-        depth--;
-      } else if (canOpen) {
-        depth++;
-      }
-    }
-    i += len - 1;
   }
   return -1;
 }
