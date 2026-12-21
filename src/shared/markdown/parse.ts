@@ -8,7 +8,7 @@
  */
 
 import { wikiLinksToText } from '../wikilinks';
-import { findTildeClosing } from './tilde';
+import { findCodeSpanClose, findTildeClosing } from './tilde';
 
 // ---------------------------------------------------------------------------
 // AST
@@ -344,7 +344,7 @@ export function parseInline(s: string): Inline[] {
       let run = 1;
       while (s[i + run] === '`') run++;
       const fence = '`'.repeat(run);
-      const end = s.indexOf(fence, i + run);
+      const end = findCodeSpanClose(s, i + run, run);
       if (end !== -1) {
         flush();
         out.push({ type: 'code', value: s.slice(i + run, end).replace(/^ (.*) $/, '$1') });

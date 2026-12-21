@@ -66,15 +66,30 @@ export function findTildeClosing(s: string, start: number, run: number): number 
 }
 
 /**
+ * Index of the backtick run of exactly `run` backticks that closes a code span
+ * opened before `from`, or -1 if there is none. Longer or shorter runs inside
+ * the span are part of its content (CommonMark).
+ */
+export function findCodeSpanClose(s: string, from: number, run: number): number {
+  for (let i = from; i < s.length; i++) {
+    if (s[i] !== '`') continue;
+    let len = 1;
+    while (s[i + len] === '`') len++;
+    if (len === run) return i;
+    i += len - 1;
+  }
+  return -1;
+}
+
+/**
  * For the backtick at `start`, returns the index of the last character of the
  * code span it opens, or of its own backtick run if no closing run follows
- * (the backticks are then literal). A code span opens with a run of backticks
- * and ends at the next run of the same backticks, as in `parseInline`, so a
- * scanner can skip it and leave the tildes inside alone.
+ * (the backticks are then literal). Uses the same boundary as `parseInline`,
+ * so a scanner can skip the span and leave the tildes inside alone.
  */
 export function codeSpanEnd(s: string, start: number): number {
   let run = 1;
   while (s[start + run] === '`') run++;
-  const end = s.indexOf('`'.repeat(run), start + run);
+  const end = findCodeSpanClose(s, start + run, run);
   return end === -1 ? start + run - 1 : end + run - 1;
 }
